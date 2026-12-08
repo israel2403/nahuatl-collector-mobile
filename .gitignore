@@ -9,3 +9,9 @@ local.properties
 iosApp/build/
 *.keystore
 *.jks
+
+# Local agent instructions and plans (not part of the repository)
+CLAUDE.md
+AGENTS.md
+docs/tasks/
+docs/PLAN-*.md
