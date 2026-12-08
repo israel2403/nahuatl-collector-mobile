@@ -1,0 +1,57 @@
+package mx.edu.orizaba.nahuatlcorpus.collector.core.theme
+
+import androidx.compose.ui.graphics.Color
+
+/**
+ * Tepetl Linguistics color tokens, generated 1:1 from docs/mockups/DESIGN.md.
+ * Do not edit by hand and do not type colors anywhere else in the app.
+ */
+internal object TepetlColors {
+    val surface: Color = Color(0xFFF8F9FF)
+    val surfaceDim: Color = Color(0xFFD0DBED)
+    val surfaceBright: Color = Color(0xFFF8F9FF)
+    val surfaceContainerLowest: Color = Color(0xFFFFFFFF)
+    val surfaceContainerLow: Color = Color(0xFFEFF4FF)
+    val surfaceContainer: Color = Color(0xFFE6EEFF)
+    val surfaceContainerHigh: Color = Color(0xFFDEE9FC)
+    val surfaceContainerHighest: Color = Color(0xFFD9E3F6)
+    val onSurface: Color = Color(0xFF121C2A)
+    val onSurfaceVariant: Color = Color(0xFF414941)
+    val inverseSurface: Color = Color(0xFF27313F)
+    val inverseOnSurface: Color = Color(0xFFEAF1FF)
+    val outline: Color = Color(0xFF717971)
+    val outlineVariant: Color = Color(0xFFC0C9BF)
+    val surfaceTint: Color = Color(0xFF336946)
+    val primary: Color = Color(0xFF064223)
+    val onPrimary: Color = Color(0xFFFFFFFF)
+    val primaryContainer: Color = Color(0xFF245A38)
+    val onPrimaryContainer: Color = Color(0xFF96CFA4)
+    val inversePrimary: Color = Color(0xFF9AD4A8)
+    val secondary: Color = Color(0xFF396847)
+    val onSecondary: Color = Color(0xFFFFFFFF)
+    val secondaryContainer: Color = Color(0xFFBBEFC4)
+    val onSecondaryContainer: Color = Color(0xFF3F6E4C)
+    val tertiary: Color = Color(0xFF5A2E00)
+    val onTertiary: Color = Color(0xFFFFFFFF)
+    val tertiaryContainer: Color = Color(0xFF7B4100)
+    val onTertiaryContainer: Color = Color(0xFFFFB272)
+    val error: Color = Color(0xFFBA1A1A)
+    val onError: Color = Color(0xFFFFFFFF)
+    val errorContainer: Color = Color(0xFFFFDAD6)
+    val onErrorContainer: Color = Color(0xFF93000A)
+    val primaryFixed: Color = Color(0xFFB6F0C3)
+    val primaryFixedDim: Color = Color(0xFF9AD4A8)
+    val onPrimaryFixed: Color = Color(0xFF00210E)
+    val onPrimaryFixedVariant: Color = Color(0xFF1A512F)
+    val secondaryFixed: Color = Color(0xFFBBEFC4)
+    val secondaryFixedDim: Color = Color(0xFFA0D3AA)
+    val onSecondaryFixed: Color = Color(0xFF00210D)
+    val onSecondaryFixedVariant: Color = Color(0xFF215031)
+    val tertiaryFixed: Color = Color(0xFFFFDCC3)
+    val tertiaryFixedDim: Color = Color(0xFFFFB77D)
+    val onTertiaryFixed: Color = Color(0xFF2F1500)
+    val onTertiaryFixedVariant: Color = Color(0xFF6E3900)
+    val background: Color = Color(0xFFF8F9FF)
+    val onBackground: Color = Color(0xFF121C2A)
+    val surfaceVariant: Color = Color(0xFFD9E3F6)
+}
