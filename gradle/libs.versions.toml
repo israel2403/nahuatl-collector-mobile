@@ -22,7 +22,7 @@ android-compileSdk = "37"
 android-compileSdkMinor = "1"
 android-targetSdk = "37"
 android-minSdk = "26"
-nahuatl-shared = "0.1.0-SNAPSHOT"
+nahuatl-shared = "0.2.0"
 
 [libraries]
 compose-runtime = { module = "org.jetbrains.compose.runtime:runtime", version.ref = "compose-multiplatform" }

@@ -21,6 +21,8 @@ dependencyResolutionManagement {
     repositories {
         google()
         mavenCentral()
+        // Until GitHub Packages is set up, nahuatl-shared comes from `publishToMavenLocal`.
+        mavenLocal { content { includeGroup("mx.edu.orizaba.nahuatlcorpus") } }
         maven {
             name = "nahuatlShared"
             url = uri("https://maven.pkg.github.com/israel2403/nahuatl-shared")
