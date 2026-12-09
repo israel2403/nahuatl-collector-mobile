@@ -1,0 +1,50 @@
+package mx.edu.orizaba.nahuatlcorpus.collector.core.di
+
+import kotlinx.coroutines.CoroutineScope
+import mx.edu.orizaba.nahuatlcorpus.collector.core.demo.DemoAudioPlayer
+import mx.edu.orizaba.nahuatlcorpus.collector.core.demo.DemoAudioRecorder
+import mx.edu.orizaba.nahuatlcorpus.collector.core.demo.DemoAuthRepository
+import mx.edu.orizaba.nahuatlcorpus.collector.core.demo.DemoCatalogRepository
+import mx.edu.orizaba.nahuatlcorpus.collector.core.demo.DemoScope
+import mx.edu.orizaba.nahuatlcorpus.collector.core.demo.DemoSubmissionQueue
+import mx.edu.orizaba.nahuatlcorpus.collector.core.demo.DemoTakeAnalyzer
+import mx.edu.orizaba.nahuatlcorpus.collector.data.auth.AuthRepository
+import mx.edu.orizaba.nahuatlcorpus.collector.data.auth.Session
+import mx.edu.orizaba.nahuatlcorpus.collector.data.catalog.CatalogItem
+import mx.edu.orizaba.nahuatlcorpus.collector.data.catalog.CatalogRepository
+import mx.edu.orizaba.nahuatlcorpus.collector.data.draft.DraftRepository
+import mx.edu.orizaba.nahuatlcorpus.collector.data.draft.DraftStore
+import mx.edu.orizaba.nahuatlcorpus.collector.data.draft.RoomDraftStore
+import mx.edu.orizaba.nahuatlcorpus.collector.data.local.CollectorDatabase
+import mx.edu.orizaba.nahuatlcorpus.collector.data.upload.SubmissionQueue
+import mx.edu.orizaba.nahuatlcorpus.collector.feature.login.LoginViewModel
+import mx.edu.orizaba.nahuatlcorpus.collector.feature.record.RecordViewModel
+import mx.edu.orizaba.nahuatlcorpus.collector.platform.AudioPlayer
+import mx.edu.orizaba.nahuatlcorpus.collector.platform.AudioRecorder
+import mx.edu.orizaba.nahuatlcorpus.collector.platform.TakeAnalyzer
+import org.koin.dsl.onClose
+import org.koin.core.module.dsl.viewModel
+import org.koin.dsl.module
+import kotlin.time.Clock
+import kotlin.uuid.ExperimentalUuidApi
+import kotlin.uuid.Uuid
+
+@OptIn(ExperimentalUuidApi::class)
+internal val appModule = module {
+    single<DraftStore> { RoomDraftStore(get<CollectorDatabase>().draftDao()) }
+    single { DraftRepository(get(), get(), { Uuid.random().toString() }, { Clock.System.now().toEpochMilliseconds() }) }
+    viewModel { LoginViewModel(get()) }
+    viewModel { (session: Session) ->
+        RecordViewModel(session, get(), get(), get(), get(), get(), get(), get(), get(), get())
+    }
+}
+
+internal fun demoModule(name: String, categories: List<CatalogItem>, variants: List<CatalogItem>) = module {
+    single<CoroutineScope> { DemoScope() } onClose { (it as? DemoScope)?.close() }
+    single<AuthRepository> { DemoAuthRepository(name) }
+    single<CatalogRepository> { DemoCatalogRepository(categories, variants) }
+    single<AudioRecorder> { DemoAudioRecorder(get(), get()) }
+    single<TakeAnalyzer> { DemoTakeAnalyzer(get()) }
+    single<AudioPlayer> { DemoAudioPlayer(get(), get(), get()) }
+    single<SubmissionQueue> { DemoSubmissionQueue(get(), get()) }
+}

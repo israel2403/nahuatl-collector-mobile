@@ -1,0 +1,89 @@
+package mx.edu.orizaba.nahuatlcorpus.collector.core.demo
+
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import mx.edu.orizaba.nahuatlcorpus.collector.data.auth.AuthRepository
+import mx.edu.orizaba.nahuatlcorpus.collector.data.auth.Session
+import mx.edu.orizaba.nahuatlcorpus.collector.data.catalog.CatalogItem
+import mx.edu.orizaba.nahuatlcorpus.collector.data.catalog.CatalogRepository
+import mx.edu.orizaba.nahuatlcorpus.collector.data.upload.Submission
+import mx.edu.orizaba.nahuatlcorpus.collector.data.upload.SubmissionQueue
+import mx.edu.orizaba.nahuatlcorpus.collector.data.upload.SubmissionState
+import mx.edu.orizaba.nahuatlcorpus.collector.feature.record.domain.RecordingDraft
+import mx.edu.orizaba.nahuatlcorpus.shared.domain.Role
+import mx.edu.orizaba.nahuatlcorpus.shared.jsonapi.ApiFailure
+import mx.edu.orizaba.nahuatlcorpus.shared.jsonapi.ErrorCode
+import mx.edu.orizaba.nahuatlcorpus.shared.jsonapi.Outcome
+
+internal class DemoScope : CoroutineScope {
+    override val coroutineContext = SupervisorJob() + Dispatchers.Default
+    fun close() { cancel() }
+}
+
+internal class DemoAuthRepository(private val contributorName: String) : AuthRepository {
+    private val current = MutableStateFlow<Session?>(null)
+    override val session = current.asStateFlow()
+
+    override suspend fun login(email: String, password: String): Outcome<Session, ApiFailure> {
+        delay(250)
+        if (email.equals("bloqueado@demo", ignoreCase = true)) {
+            return Outcome.Failure(ApiFailure.Forbidden(ErrorCode.ACCOUNT_DISABLED))
+        }
+        if (password.isEmpty()) return Outcome.Failure(ApiFailure.Unauthenticated)
+        val contributor = Session("demo-contributor", contributorName, email, setOf(Role.CONTRIBUTOR))
+        current.value = contributor
+        return Outcome.Success(contributor)
+    }
+
+    override suspend fun logout() { current.value = null }
+}
+
+internal class DemoCatalogRepository(
+    private val categoryItems: List<CatalogItem>,
+    private val variantItems: List<CatalogItem>,
+) : CatalogRepository {
+    override suspend fun categories() = Outcome.Success(categoryItems)
+    override suspend fun variants() = Outcome.Success(variantItems)
+}
+
+internal class DemoSubmissionQueue(
+    private val files: DemoAudioFiles,
+    private val scope: CoroutineScope,
+) : SubmissionQueue {
+    private val mutex = Mutex()
+    private val records = MutableStateFlow<Map<String, List<Submission>>>(emptyMap())
+
+    override suspend fun enqueue(accountId: String, draft: RecordingDraft) = mutex.withLock {
+        if (records.value[accountId].orEmpty().any { it.contributionId == draft.contributionId }) return@withLock
+        files.archive(accountId, draft)
+        val item = Submission(draft.contributionId, draft.metadata.nahuatlText, SubmissionState.QUEUED)
+        records.update { it + (accountId to (it[accountId].orEmpty() + item)) }
+        scope.launch {
+            delay(850)
+            setState(accountId, draft.contributionId, SubmissionState.UPLOADING)
+            delay(1800)
+            setState(accountId, draft.contributionId, SubmissionState.SUBMITTED)
+        }
+        Unit
+    }
+
+    override fun submissions(accountId: String) = records.map { it[accountId].orEmpty() }
+
+    private fun setState(account: String, contribution: String, state: SubmissionState) {
+        records.update { all ->
+            all + (account to all[account].orEmpty().map {
+                if (it.contributionId == contribution) it.copy(state = state) else it
+            })
+        }
+    }
+}

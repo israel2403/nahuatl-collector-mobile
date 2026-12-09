@@ -1,0 +1,389 @@
+package mx.edu.orizaba.nahuatlcorpus.collector.feature.record
+
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewModelScope
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.async
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.receiveAsFlow
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+import mx.edu.orizaba.nahuatlcorpus.collector.data.auth.AuthRepository
+import mx.edu.orizaba.nahuatlcorpus.collector.data.auth.Session
+import mx.edu.orizaba.nahuatlcorpus.collector.data.catalog.CatalogItem
+import mx.edu.orizaba.nahuatlcorpus.collector.data.catalog.CatalogRepository
+import mx.edu.orizaba.nahuatlcorpus.collector.data.draft.DraftRepository
+import mx.edu.orizaba.nahuatlcorpus.collector.data.upload.Submission
+import mx.edu.orizaba.nahuatlcorpus.collector.data.upload.SubmissionQueue
+import mx.edu.orizaba.nahuatlcorpus.collector.data.upload.SubmissionState
+import mx.edu.orizaba.nahuatlcorpus.collector.feature.record.domain.DraftMetadata
+import mx.edu.orizaba.nahuatlcorpus.collector.feature.record.domain.FlowError
+import mx.edu.orizaba.nahuatlcorpus.collector.feature.record.domain.FlowEvent
+import mx.edu.orizaba.nahuatlcorpus.collector.feature.record.domain.FlowResult
+import mx.edu.orizaba.nahuatlcorpus.collector.feature.record.domain.FlowStep
+import mx.edu.orizaba.nahuatlcorpus.collector.feature.record.domain.RecordingDraft
+import mx.edu.orizaba.nahuatlcorpus.collector.feature.record.domain.RecordingFlow
+import mx.edu.orizaba.nahuatlcorpus.collector.feature.record.domain.TakePhase
+import mx.edu.orizaba.nahuatlcorpus.collector.platform.AudioPlayer
+import mx.edu.orizaba.nahuatlcorpus.collector.platform.AudioRecorder
+import mx.edu.orizaba.nahuatlcorpus.collector.platform.DraftAudioPaths
+import mx.edu.orizaba.nahuatlcorpus.collector.platform.MicrophonePermission
+import mx.edu.orizaba.nahuatlcorpus.collector.platform.TakeAnalyzer
+import mx.edu.orizaba.nahuatlcorpus.shared.domain.ContributionKind
+import mx.edu.orizaba.nahuatlcorpus.shared.domain.TranslationState
+import mx.edu.orizaba.nahuatlcorpus.shared.jsonapi.Outcome
+import mx.edu.orizaba.nahuatlcorpus.shared.jsonapi.getOrNull
+
+enum class RecordDialog { RESUME, DISCARD_DRAFT, DELETE_TAKE, SIGN_OUT }
+enum class RecordProblem { STORAGE, PERMISSION, RECORDING, ANALYSIS, PLAYBACK }
+enum class MetadataField { NAHUATL, SPANISH, KNOWN_WORD, WORD_MEANING, CATEGORY, VARIANT, NOTES }
+
+data class RecordState(
+    val draft: RecordingDraft? = null,
+    val saved: RecordingDraft? = null,
+    val initialLoading: Boolean = true,
+    val busy: Boolean = false,
+    val dialog: RecordDialog? = null,
+    val chosenKind: ContributionKind = ContributionKind.WORD,
+    val categories: List<CatalogItem> = emptyList(),
+    val variants: List<CatalogItem> = emptyList(),
+    val catalogLoading: Boolean = true,
+    val catalogFailed: Boolean = false,
+    val levels: List<Float> = emptyList(),
+    val elapsedMs: Long = 0,
+    val positionMs: Long? = null,
+    val flowError: FlowError? = null,
+    val problem: RecordProblem? = null,
+    val submission: SubmissionState = SubmissionState.QUEUED,
+    val hasPendingSubmissions: Boolean = false,
+)
+
+sealed interface RecordIntent {
+    data class SelectKind(val kind: ContributionKind) : RecordIntent
+    data class Edit(val field: MetadataField, val value: String) : RecordIntent
+    data class Translation(val state: TranslationState) : RecordIntent
+    data object ContinueKind : RecordIntent
+    data object ContinueMetadata : RecordIntent
+    data object Start : RecordIntent
+    data object Stop : RecordIntent
+    data object Background : RecordIntent
+    data object PlayPause : RecordIntent
+    data object ConfirmTake : RecordIntent
+    data object RequestDeleteTake : RecordIntent
+    data object DeleteTake : RecordIntent
+    data object ContinueDraft : RecordIntent
+    data object RequestDiscardDraft : RecordIntent
+    data object DiscardDraft : RecordIntent
+    data object DismissDialog : RecordIntent
+    data object Save : RecordIntent
+    data object Another : RecordIntent
+    data object Back : RecordIntent
+    data object RetryCatalog : RecordIntent
+    data object RetryDraft : RecordIntent
+    data object RequestSignOut : RecordIntent
+    data object SignOut : RecordIntent
+}
+
+sealed interface RecordEffect { data object HideKeyboard : RecordEffect }
+
+class RecordViewModel(
+    session: Session,
+    private val auth: AuthRepository,
+    private val drafts: DraftRepository,
+    private val catalog: CatalogRepository,
+    private val recorder: AudioRecorder,
+    private val analyzer: TakeAnalyzer,
+    private val player: AudioPlayer,
+    private val paths: DraftAudioPaths,
+    private val permission: MicrophonePermission,
+    private val queue: SubmissionQueue,
+) : ViewModel() {
+    private val account = session.accountId
+    private val mutableState = MutableStateFlow(RecordState())
+    val state = mutableState.asStateFlow()
+    private val commands = Channel<RecordIntent>(Channel.UNLIMITED)
+    private val messages = Channel<RecordEffect>(Channel.BUFFERED)
+    val effects = messages.receiveAsFlow()
+    private var catalogInProgress = false
+    private var submissions = emptyList<Submission>()
+
+    init {
+        viewModelScope.launch {
+            safe { restore() }
+            for (intent in commands) safe { handle(intent) }
+        }
+        loadCatalog()
+        viewModelScope.launch {
+            recorder.levels.collect { level ->
+                mutableState.update {
+                    if (!recording(it)) it else it.copy(levels = (it.levels + level.coerceIn(0f, 1f)).takeLast(23))
+                }
+            }
+        }
+        viewModelScope.launch {
+            recorder.elapsedMs.collect { elapsed ->
+                mutableState.update {
+                    if (!recording(it)) it else it.copy(elapsedMs = maxOf(it.elapsedMs, elapsed))
+                }
+            }
+        }
+        viewModelScope.launch { recorder.autoStops.collect { onIntent(RecordIntent.Stop) } }
+        viewModelScope.launch { player.positionMs.collect { position -> mutableState.update { it.copy(positionMs = position) } } }
+        viewModelScope.launch {
+            queue.submissions(account).collect { values ->
+                submissions = values
+                mutableState.update { current ->
+                    current.copy(
+                        submission = values.firstOrNull { it.contributionId == current.saved?.contributionId }?.state
+                            ?: SubmissionState.QUEUED,
+                        hasPendingSubmissions = values.any { it.state != SubmissionState.SUBMITTED },
+                    )
+                }
+            }
+        }
+    }
+
+    fun onIntent(intent: RecordIntent) { commands.trySend(intent) }
+
+    private suspend fun safe(block: suspend () -> Unit) {
+        try {
+            block()
+        } catch (failure: CancellationException) {
+            throw failure
+        } catch (_: Exception) {
+            mutableState.update { it.copy(initialLoading = false, busy = false, problem = RecordProblem.STORAGE) }
+        }
+    }
+
+    private suspend fun restore() {
+        val existing = drafts.restore(account)
+        val draft = existing ?: drafts.start(account)
+        mutableState.update {
+            it.copy(initialLoading = false, draft = draft, chosenKind = draft.kind ?: ContributionKind.WORD,
+                dialog = if (existing != null) RecordDialog.RESUME else null, problem = null)
+        }
+    }
+
+    private suspend fun handle(intent: RecordIntent) {
+        val current = state.value
+        when (intent) {
+            is RecordIntent.SelectKind -> mutableState.update { it.copy(chosenKind = intent.kind) }
+            RecordIntent.ContinueKind -> apply(FlowEvent.KindChosen(current.chosenKind))
+            is RecordIntent.Edit -> edit { it.change(intent.field, intent.value) }
+            is RecordIntent.Translation -> edit {
+                it.copy(translationState = intent.state,
+                    knownWord = it.knownWord.takeIf { intent.state == TranslationState.PARTIAL }.orEmpty(),
+                    knownWordMeaning = it.knownWordMeaning.takeIf { intent.state == TranslationState.PARTIAL }.orEmpty())
+            }
+            RecordIntent.ContinueMetadata -> {
+                messages.trySend(RecordEffect.HideKeyboard)
+                apply(FlowEvent.MetadataConfirmed)
+            }
+            RecordIntent.Start -> start()
+            RecordIntent.Stop -> finish()
+            RecordIntent.Background -> {
+                player.stop()
+                finish()
+            }
+            RecordIntent.PlayPause -> play()
+            RecordIntent.ConfirmTake -> {
+                player.stop()
+                if (apply(FlowEvent.TakeConfirmed) && state.value.draft?.step == FlowStep.Complete) save()
+            }
+            RecordIntent.RequestDeleteTake -> dialog(RecordDialog.DELETE_TAKE)
+            RecordIntent.DeleteTake -> {
+                player.stop()
+                apply(FlowEvent.TakeDiscarded)
+                dialog(null)
+            }
+            RecordIntent.ContinueDraft -> resume()
+            RecordIntent.RequestDiscardDraft -> dialog(RecordDialog.DISCARD_DRAFT)
+            RecordIntent.DiscardDraft -> {
+                current.draft?.let { drafts.discard(account, it, keepFiles = false) }
+                newDraft()
+            }
+            RecordIntent.DismissDialog -> dialog(when (current.dialog) {
+                RecordDialog.DISCARD_DRAFT -> RecordDialog.RESUME
+                RecordDialog.RESUME -> RecordDialog.RESUME
+                else -> null
+            })
+            RecordIntent.Save -> save()
+            RecordIntent.Another -> newDraft()
+            RecordIntent.Back -> when {
+                current.dialog != null -> handle(RecordIntent.DismissDialog)
+                recording(current) -> finish()
+                current.saved != null -> newDraft()
+                current.draft?.step == FlowStep.ChoosingKind -> dialog(RecordDialog.SIGN_OUT)
+                else -> {
+                    player.stop()
+                    apply(FlowEvent.Back)
+                }
+            }
+            RecordIntent.RetryCatalog -> loadCatalog()
+            RecordIntent.RetryDraft -> restore()
+            RecordIntent.RequestSignOut -> dialog(RecordDialog.SIGN_OUT)
+            RecordIntent.SignOut -> {
+                finish()
+                player.stop()
+                auth.logout()
+            }
+        }
+    }
+
+    private fun loadCatalog() {
+        if (catalogInProgress) return
+        catalogInProgress = true
+        viewModelScope.launch {
+            mutableState.update { it.copy(catalogLoading = true, catalogFailed = false) }
+            try {
+                coroutineScope {
+                    val categories = async { catalog.categories().getOrNull() }
+                    val variants = async { catalog.variants().getOrNull() }
+                    val first = categories.await()
+                    val second = variants.await()
+                    mutableState.update {
+                        it.copy(categories = first ?: it.categories, variants = second ?: it.variants,
+                            catalogLoading = false, catalogFailed = first.isNullOrEmpty() || second.isNullOrEmpty())
+                    }
+                }
+            } catch (failure: CancellationException) {
+                throw failure
+            } catch (_: Exception) {
+                mutableState.update { it.copy(catalogLoading = false, catalogFailed = true) }
+            } finally {
+                catalogInProgress = false
+            }
+        }
+    }
+
+    private suspend fun apply(event: FlowEvent): Boolean {
+        val draft = state.value.draft ?: return false
+        return when (val result = drafts.apply(account, draft, event)) {
+            is FlowResult.Moved -> {
+                mutableState.update { it.copy(draft = result.draft, problem = null, flowError = null) }
+                true
+            }
+            is FlowResult.Rejected -> {
+                mutableState.update { it.copy(flowError = result.error) }
+                false
+            }
+        }
+    }
+
+    private suspend fun edit(change: (DraftMetadata) -> DraftMetadata) {
+        val metadata = state.value.draft?.metadata ?: return
+        apply(FlowEvent.MetadataChanged(change(metadata)))
+    }
+
+    private suspend fun start() {
+        val draft = state.value.draft ?: return
+        val step = draft.step as? FlowStep.Take ?: return
+        if (step.phase != TakePhase.READY) return
+        mutableState.update { it.copy(busy = true, problem = null, levels = emptyList(), elapsedMs = 0) }
+        try {
+            if (!permission.request()) {
+                problem(RecordProblem.PERMISSION)
+                return
+            }
+            val file = paths.takeFile(account, draft.contributionId, step.number)
+            when (val started = recorder.start(file)) {
+                is Outcome.Failure -> problem(RecordProblem.RECORDING)
+                is Outcome.Success -> {
+                    var persisted = false
+                    try {
+                        persisted = apply(FlowEvent.RecordingStarted(file, started.value.roomToneMs))
+                    } finally {
+                        if (!persisted) recorder.stop()
+                    }
+                }
+            }
+        } finally {
+            mutableState.update { it.copy(busy = false) }
+        }
+    }
+
+    private suspend fun finish() {
+        val draft = state.value.draft ?: return
+        val step = draft.step as? FlowStep.Take ?: return
+        if (step.phase != TakePhase.RECORDING) return
+        val file = draft.takes[step.number]?.filePath ?: return
+        mutableState.update { it.copy(busy = true) }
+        try {
+            val stopped = recorder.stop()
+            val analysis = analyzer.analyze(file)
+            if (analysis != null) {
+                apply(FlowEvent.RecordingFinished(analysis))
+            } else {
+                apply(FlowEvent.TakeDiscarded)
+                problem(if (stopped is Outcome.Failure) RecordProblem.RECORDING else RecordProblem.ANALYSIS)
+            }
+        } finally {
+            mutableState.update { it.copy(busy = false) }
+        }
+    }
+
+    private suspend fun resume() {
+        val draft = state.value.draft ?: return
+        var takes = draft.takes
+        for (take in RecordingFlow.needsAnalysis(draft)) {
+            val analysis = analyzer.analyze(take.filePath)
+            takes = takes + (take.number to take.copy(analysis = analysis))
+        }
+        val updated = draft.copy(takes = takes)
+        if (updated != draft) drafts.update(account, updated)
+        mutableState.update { it.copy(draft = updated, dialog = null, problem = null) }
+        val step = updated.step as? FlowStep.Take
+        if (step?.phase == TakePhase.REVIEWING && updated.takes[step.number]?.analysis == null) {
+            problem(RecordProblem.ANALYSIS)
+        }
+    }
+
+    private suspend fun play() {
+        val draft = state.value.draft ?: return
+        val step = draft.step as? FlowStep.Take ?: return
+        if (step.phase != TakePhase.REVIEWING) return
+        val file = draft.takes[step.number]?.filePath ?: return
+        try {
+            if (player.positionMs.value != null) player.stop() else player.play(file)
+        } catch (failure: CancellationException) {
+            throw failure
+        } catch (_: Exception) {
+            problem(RecordProblem.PLAYBACK)
+        }
+    }
+
+    private suspend fun save() {
+        val draft = state.value.draft ?: return
+        if (draft.step != FlowStep.Complete) return
+        queue.enqueue(account, draft)
+        drafts.discard(account, draft, keepFiles = true)
+        val status = submissions.firstOrNull { it.contributionId == draft.contributionId }?.state
+            ?: SubmissionState.QUEUED
+        mutableState.update { it.copy(saved = draft, draft = null, submission = status, problem = null) }
+    }
+
+    private suspend fun newDraft() {
+        val replacement = drafts.start(account)
+        mutableState.update {
+            it.copy(draft = replacement, saved = null, chosenKind = ContributionKind.WORD,
+                dialog = null, problem = null, flowError = null)
+        }
+    }
+
+    private fun dialog(value: RecordDialog?) = mutableState.update { it.copy(dialog = value) }
+    private fun problem(value: RecordProblem) = mutableState.update { it.copy(problem = value) }
+    private fun recording(value: RecordState) = (value.draft?.step as? FlowStep.Take)?.phase == TakePhase.RECORDING
+
+    private fun DraftMetadata.change(field: MetadataField, value: String): DraftMetadata = when (field) {
+        MetadataField.NAHUATL -> copy(nahuatlText = value)
+        MetadataField.SPANISH -> copy(spanishText = value)
+        MetadataField.KNOWN_WORD -> copy(knownWord = value)
+        MetadataField.WORD_MEANING -> copy(knownWordMeaning = value)
+        MetadataField.CATEGORY -> copy(categoryCode = value)
+        MetadataField.VARIANT -> copy(variantCode = value)
+        MetadataField.NOTES -> copy(notes = value)
+    }
+}

@@ -1,0 +1,91 @@
+package mx.edu.orizaba.nahuatlcorpus.collector.feature.login
+
+import app.cash.turbine.test
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.resetMain
+import kotlinx.coroutines.test.runCurrent
+import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.test.setMain
+import mx.edu.orizaba.nahuatlcorpus.collector.data.auth.AuthRepository
+import mx.edu.orizaba.nahuatlcorpus.collector.data.auth.Session
+import mx.edu.orizaba.nahuatlcorpus.shared.domain.Role
+import mx.edu.orizaba.nahuatlcorpus.shared.jsonapi.ApiFailure
+import mx.edu.orizaba.nahuatlcorpus.shared.jsonapi.ErrorCode
+import mx.edu.orizaba.nahuatlcorpus.shared.jsonapi.Outcome
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertNull
+import kotlin.time.Duration.Companion.seconds
+
+@OptIn(ExperimentalCoroutinesApi::class)
+class LoginViewModelTest {
+    @Test
+    fun successClearsPasswordAndExposesSession() = runTest {
+        Dispatchers.setMain(StandardTestDispatcher(testScheduler))
+        try {
+            val session = Session("account", "Demo", "demo@example.invalid", setOf(Role.CONTRIBUTOR))
+            val auth = StubAuth(Outcome.Success(session))
+            val model = LoginViewModel(auth)
+            model.state.test {
+                awaitItem()
+                model.enterCredentials()
+                model.onIntent(LoginIntent.Submit)
+                assertEquals(true, expectMostRecentItem().busy)
+                runCurrent()
+                val state = awaitItem()
+                assertFalse(state.busy)
+                assertEquals("", state.password)
+                assertNull(state.problem)
+                assertEquals(session, auth.session.value)
+            }
+        } finally {
+            Dispatchers.resetMain()
+        }
+    }
+
+    @Test
+    fun mapsLoginFailures() = runTest {
+        Dispatchers.setMain(StandardTestDispatcher(testScheduler))
+        try {
+            val cases = mapOf(
+                ApiFailure.Unauthenticated to LoginProblem.InvalidCredentials,
+                ApiFailure.Forbidden(ErrorCode.ACCOUNT_DISABLED) to LoginProblem.Disabled,
+                ApiFailure.Forbidden(ErrorCode.INSUFFICIENT_ROLE) to LoginProblem.ContributorOnly,
+                ApiFailure.RateLimited(61.seconds) to LoginProblem.RateLimited(2),
+                ApiFailure.RateLimited(null) to LoginProblem.RateLimited(null),
+                ApiFailure.Transient("offline") to LoginProblem.Offline,
+                ApiFailure.Unexpected(418, null) to LoginProblem.Unexpected,
+            )
+            for ((failure, expected) in cases) {
+                val model = LoginViewModel(StubAuth(Outcome.Failure(failure)))
+                model.enterCredentials()
+                model.onIntent(LoginIntent.Submit)
+                runCurrent()
+                assertEquals(expected, model.state.value.problem)
+            }
+            val model = LoginViewModel(StubAuth(Outcome.Failure(ApiFailure.Unauthenticated)))
+            model.onIntent(LoginIntent.Submit)
+            assertEquals(LoginProblem.MissingFields, model.state.value.problem)
+        } finally {
+            Dispatchers.resetMain()
+        }
+    }
+
+    private fun LoginViewModel.enterCredentials() {
+        onIntent(LoginIntent.Email("demo@example.invalid"))
+        onIntent(LoginIntent.Password("demo-password"))
+    }
+}
+
+internal class StubAuth(private val outcome: Outcome<Session, ApiFailure>) : AuthRepository {
+    override val session = MutableStateFlow<Session?>(null)
+    override suspend fun login(email: String, password: String): Outcome<Session, ApiFailure> {
+        if (outcome is Outcome.Success) session.value = outcome.value
+        return outcome
+    }
+    override suspend fun logout() { session.value = null }
+}

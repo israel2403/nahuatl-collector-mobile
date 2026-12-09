@@ -1,0 +1,182 @@
+package mx.edu.orizaba.nahuatlcorpus.collector.feature.record
+
+import androidx.lifecycle.ViewModelStore
+import app.cash.turbine.test
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.emptyFlow
+import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.TestScope
+import kotlinx.coroutines.test.resetMain
+import kotlinx.coroutines.test.runCurrent
+import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.test.setMain
+import mx.edu.orizaba.nahuatlcorpus.collector.core.demo.DemoCatalogRepository
+import mx.edu.orizaba.nahuatlcorpus.collector.data.auth.Session
+import mx.edu.orizaba.nahuatlcorpus.collector.data.catalog.CatalogItem
+import mx.edu.orizaba.nahuatlcorpus.collector.data.draft.DraftFiles
+import mx.edu.orizaba.nahuatlcorpus.collector.data.draft.DraftRepository
+import mx.edu.orizaba.nahuatlcorpus.collector.data.draft.DraftStore
+import mx.edu.orizaba.nahuatlcorpus.collector.data.upload.Submission
+import mx.edu.orizaba.nahuatlcorpus.collector.data.upload.SubmissionQueue
+import mx.edu.orizaba.nahuatlcorpus.collector.data.upload.SubmissionState
+import mx.edu.orizaba.nahuatlcorpus.collector.feature.login.StubAuth
+import mx.edu.orizaba.nahuatlcorpus.collector.feature.record.domain.*
+import mx.edu.orizaba.nahuatlcorpus.collector.platform.*
+import mx.edu.orizaba.nahuatlcorpus.shared.domain.Role
+import mx.edu.orizaba.nahuatlcorpus.shared.domain.TranslationState
+import mx.edu.orizaba.nahuatlcorpus.shared.dsp.RecordingQuality
+import mx.edu.orizaba.nahuatlcorpus.shared.jsonapi.Outcome
+import kotlin.test.*
+
+@OptIn(ExperimentalCoroutinesApi::class)
+class RecordViewModelTest {
+    @Test
+    fun completesThreeTakesAndShowsUploadStatus() = withFixture {
+        ready()
+        model.state.test {
+            assertEquals(FlowStep.Take(1, TakePhase.READY), awaitItem().draft?.step)
+            for (number in 1..3) {
+                send(RecordIntent.Start, RecordIntent.Stop)
+                assertEquals(FlowStep.Take(number, TakePhase.REVIEWING), expectMostRecentItem().draft?.step)
+                send(RecordIntent.ConfirmTake)
+                expectMostRecentItem()
+            }
+            assertEquals(3, model.state.value.saved?.confirmedTakes?.size)
+            assertNull(persisted)
+            uploads.value = uploads.value.map { it.copy(state = SubmissionState.SUBMITTED) }
+            drain()
+            assertEquals(SubmissionState.SUBMITTED, expectMostRecentItem().submission)
+        }
+    }
+
+    @Test
+    fun backAndDeleteModalPreserveDraftUntilConfirmed() = withFixture {
+        ready()
+        send(RecordIntent.Back)
+        assertEquals(FlowStep.EditingMetadata, persisted?.step)
+        send(RecordIntent.Back)
+        assertEquals(FlowStep.ChoosingKind, persisted?.step)
+        send(RecordIntent.ContinueKind, RecordIntent.ContinueMetadata, RecordIntent.Start, RecordIntent.Stop)
+        send(RecordIntent.RequestDeleteTake)
+        assertEquals(RecordDialog.DELETE_TAKE, model.state.value.dialog)
+        send(RecordIntent.DismissDialog)
+        assertEquals(FlowStep.Take(1, TakePhase.REVIEWING), persisted?.step)
+        send(RecordIntent.RequestDeleteTake, RecordIntent.DeleteTake)
+        assertEquals(FlowStep.Take(1, TakePhase.READY), persisted?.step)
+        assertTrue(persisted?.takes.orEmpty().isEmpty())
+    }
+
+    @Test
+    fun silentTakeCannotBeConfirmed() = withFixture {
+        quality = RecordingQuality.SILENT
+        ready()
+        send(RecordIntent.Start, RecordIntent.Stop, RecordIntent.ConfirmTake)
+        assertEquals(FlowStep.Take(1, TakePhase.REVIEWING), persisted?.step)
+        assertIs<FlowError.TakeNotConfirmable>(model.state.value.flowError)
+    }
+
+    @Test
+    fun processRestartRecoversInterruptedTakeAndCanDiscardDraft() = withFixture {
+        ready()
+        send(RecordIntent.Start)
+        restart()
+        assertEquals(RecordDialog.RESUME, model.state.value.dialog)
+        send(RecordIntent.ContinueDraft)
+        assertEquals(FlowStep.Take(1, TakePhase.REVIEWING), persisted?.step)
+        assertEquals(RecordingQuality.OPTIMAL, persisted?.takes?.get(1)?.analysis?.quality)
+        restart()
+        send(RecordIntent.RequestDiscardDraft)
+        assertEquals(RecordDialog.DISCARD_DRAFT, model.state.value.dialog)
+        send(RecordIntent.DismissDialog)
+        assertEquals(RecordDialog.RESUME, model.state.value.dialog)
+        send(RecordIntent.RequestDiscardDraft, RecordIntent.DiscardDraft)
+        assertEquals(FlowStep.ChoosingKind, persisted?.step)
+        assertNull(model.state.value.dialog)
+        assertTrue(persisted?.takes.orEmpty().isEmpty())
+    }
+
+    private fun withFixture(block: suspend Fixture.() -> Unit) = runTest {
+        Dispatchers.setMain(StandardTestDispatcher(testScheduler))
+        val fixture = Fixture(this)
+        try {
+            fixture.restart()
+            fixture.block()
+        } finally {
+            fixture.close()
+            runCurrent()
+            Dispatchers.resetMain()
+        }
+    }
+
+    private class Fixture(private val scope: TestScope) {
+        var quality = RecordingQuality.OPTIMAL
+        var persisted: RecordingDraft? = null
+        val uploads = MutableStateFlow<List<Submission>>(emptyList())
+        lateinit var model: RecordViewModel
+        private var owner = ViewModelStore()
+        private var sequence = 0
+        private val store = object : DraftStore {
+            override suspend fun load(accountId: String) = persisted
+            override suspend fun save(accountId: String, draft: RecordingDraft) { persisted = draft }
+            override suspend fun delete(accountId: String) { persisted = null }
+        }
+        private val files = object : DraftFiles {
+            override suspend fun delete(paths: Set<String>) = Unit
+            override suspend fun deleteAllExcept(accountId: String, keep: Set<String>) = Unit
+        }
+        private val recorder = object : AudioRecorder {
+            override val levels = emptyFlow<Float>()
+            override val elapsedMs = MutableStateFlow(0L)
+            override val autoStops = emptyFlow<StopReason>()
+            override suspend fun start(filePath: String) = Outcome.Success(RecordingStarted(500))
+            override suspend fun stop() = Outcome.Success(Unit)
+        }
+        private val player = object : AudioPlayer {
+            override val positionMs = MutableStateFlow<Long?>(null)
+            override suspend fun play(filePath: String) { positionMs.value = 0 }
+            override fun stop() { positionMs.value = null }
+        }
+        private val queue = object : SubmissionQueue {
+            override suspend fun enqueue(accountId: String, draft: RecordingDraft) {
+                uploads.value = listOf(Submission(draft.contributionId, draft.metadata.nahuatlText, SubmissionState.QUEUED))
+            }
+            override fun submissions(accountId: String) = uploads
+        }
+
+        fun restart() {
+            owner.clear()
+            owner = ViewModelStore()
+            val session = Session("account", "Demo", "demo@example.invalid", setOf(Role.CONTRIBUTOR))
+            model = RecordViewModel(
+                session, StubAuth(Outcome.Success(session)),
+                DraftRepository(store, files, { "draft-${++sequence}" }, { 1L }),
+                DemoCatalogRepository(listOf(CatalogItem("otros", "Otros")), listOf(CatalogItem("otra", "Otra"))),
+                recorder, TakeAnalyzer { TakeAnalysis(it, 1400, -6.0, false, quality) }, player,
+                DraftAudioPaths { _, id, take -> "$id/$take.wav" }, MicrophonePermission { true }, queue,
+            )
+            owner.put("record", model)
+            scope.runCurrent()
+        }
+
+        fun close() { owner.clear() }
+        fun drain() = scope.runCurrent()
+
+        fun ready() {
+            send(
+                RecordIntent.ContinueKind,
+                RecordIntent.Edit(MetadataField.NAHUATL, "atl"),
+                RecordIntent.Translation(TranslationState.PENDING),
+                RecordIntent.Edit(MetadataField.CATEGORY, "otros"),
+                RecordIntent.Edit(MetadataField.VARIANT, "otra"),
+                RecordIntent.ContinueMetadata,
+            )
+        }
+
+        fun send(vararg intents: RecordIntent) {
+            intents.forEach(model::onIntent)
+            scope.runCurrent()
+        }
+    }
+}

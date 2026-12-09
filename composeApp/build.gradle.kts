@@ -21,7 +21,7 @@ kotlin {
         minSdk = libs.versions.android.minSdk.get().toInt()
         compilerOptions { jvmTarget.set(JvmTarget.JVM_17) }
         androidResources { enable = true }
-        withHostTestBuilder {}
+        withHostTestBuilder { isIncludeAndroidResources = true }
     }
 
     listOf(iosArm64(), iosSimulatorArm64()).forEach {
@@ -52,9 +52,18 @@ kotlin {
             implementation(libs.kermit)
         }
         androidMain.dependencies {
+            implementation(libs.androidx.activity.compose)
             implementation(libs.koin.android)
             implementation(libs.media3.exoplayer)
             implementation(libs.work.runtime)
+        }
+        named("androidHostTest") {
+            dependencies {
+                implementation(libs.compose.ui.test)
+                implementation("androidx.compose.ui:ui-test-junit4:${libs.versions.compose.multiplatform.get()}")
+                implementation("androidx.compose.ui:ui-test-manifest:${libs.versions.compose.multiplatform.get()}")
+                implementation("org.robolectric:robolectric:4.16.1")
+            }
         }
         commonTest.dependencies {
             implementation(kotlin("test"))
