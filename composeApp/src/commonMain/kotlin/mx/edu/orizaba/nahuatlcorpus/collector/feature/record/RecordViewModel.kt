@@ -3,6 +3,7 @@ package mx.edu.orizaba.nahuatlcorpus.collector.feature.record
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.async
@@ -28,6 +29,10 @@ import mx.edu.orizaba.nahuatlcorpus.collector.feature.record.domain.FlowResult
 import mx.edu.orizaba.nahuatlcorpus.collector.feature.record.domain.FlowStep
 import mx.edu.orizaba.nahuatlcorpus.collector.feature.record.domain.RecordingDraft
 import mx.edu.orizaba.nahuatlcorpus.collector.feature.record.domain.RecordingFlow
+import mx.edu.orizaba.nahuatlcorpus.collector.feature.record.domain.SilenceKind
+import mx.edu.orizaba.nahuatlcorpus.collector.feature.record.domain.SilencePrompt
+import mx.edu.orizaba.nahuatlcorpus.collector.feature.record.domain.SpeechEvent
+import mx.edu.orizaba.nahuatlcorpus.collector.feature.record.domain.SpeechWatch
 import mx.edu.orizaba.nahuatlcorpus.collector.feature.record.domain.TakePhase
 import mx.edu.orizaba.nahuatlcorpus.collector.feature.record.domain.TakeState
 import mx.edu.orizaba.nahuatlcorpus.collector.platform.AudioPlayer
@@ -41,7 +46,7 @@ import mx.edu.orizaba.nahuatlcorpus.shared.jsonapi.Outcome
 import mx.edu.orizaba.nahuatlcorpus.shared.jsonapi.getOrNull
 
 enum class RecordDialog { RESUME, DISCARD_DRAFT, DELETE_TAKE, SIGN_OUT }
-enum class RecordProblem { STORAGE, PERMISSION, RECORDING, ANALYSIS, PLAYBACK }
+enum class RecordProblem { STORAGE, PERMISSION, RECORDING, ANALYSIS, PLAYBACK, NO_SPEECH }
 enum class MetadataField { NAHUATL, SPANISH, KNOWN_WORD, WORD_MEANING, CATEGORY, VARIANT, NOTES }
 
 data class RecordState(
@@ -58,11 +63,13 @@ data class RecordState(
     val catalogFailed: Boolean = false,
     val levels: List<Float> = emptyList(),
     val elapsedMs: Long = 0,
+    val silencePrompt: SilencePrompt? = null,
     val positionMs: Long? = null,
     val playingTake: Int? = null,
     val flowError: FlowError? = null,
     val problem: RecordProblem? = null,
     val submission: SubmissionState = SubmissionState.QUEUED,
+    val submissionProblem: String? = null,
     val publicCode: String? = null,
     val hasPendingSubmissions: Boolean = false,
 )
@@ -75,6 +82,7 @@ sealed interface RecordIntent {
     data object ContinueMetadata : RecordIntent
     data object Start : RecordIntent
     data object Stop : RecordIntent
+    data object KeepRecording : RecordIntent
     data object Background : RecordIntent
     data class PlayPause(val number: Int) : RecordIntent
     data object OpenTakes : RecordIntent
@@ -117,6 +125,8 @@ class RecordViewModel(
     val effects = messages.receiveAsFlow()
     private var catalogInProgress = false
     private var submissions = emptyList<Submission>()
+    private var speechWatch: SpeechWatch? = null
+    private var speechJob: Job? = null
     private var metadataSave: Job? = null
     private var metadataRevision = 0L
     private var savedMetadataRevision = 0L
@@ -156,6 +166,7 @@ class RecordViewModel(
                     current.copy(
                         submission = submitted?.state ?: SubmissionState.QUEUED,
                         publicCode = submitted?.publicCode,
+                        submissionProblem = submitted?.problem,
                         hasPendingSubmissions = values.any { it.state != SubmissionState.SUBMITTED },
                     )
                 }
@@ -209,6 +220,10 @@ class RecordViewModel(
             }
             RecordIntent.Start -> start()
             RecordIntent.Stop -> finish()
+            RecordIntent.KeepRecording -> {
+                speechWatch?.keepRecording()
+                mutableState.update { it.copy(silencePrompt = null) }
+            }
             RecordIntent.Background -> {
                 persistMetadata()
                 stopPlayback()
@@ -253,6 +268,7 @@ class RecordViewModel(
             RecordIntent.Another -> newDraft()
             RecordIntent.Back -> when {
                 current.dialog != null -> handle(RecordIntent.DismissDialog)
+                current.silencePrompt != null -> handle(RecordIntent.KeepRecording)
                 recording(current) -> finish()
                 current.saved != null -> newDraft()
                 current.draft?.step == FlowStep.ChoosingKind -> dialog(RecordDialog.SIGN_OUT)
@@ -370,6 +386,7 @@ class RecordViewModel(
                 return
             }
             val file = paths.takeFile(account, draft.contributionId, step.number)
+            watchSpeech()
             when (val started = recorder.start(file)) {
                 is Outcome.Failure -> problem(RecordProblem.RECORDING)
                 is Outcome.Success -> {
@@ -382,21 +399,55 @@ class RecordViewModel(
                 }
             }
         } finally {
+            if (!recording(state.value)) stopSpeechWatch()
             mutableState.update { it.copy(busy = false) }
         }
     }
 
-    private suspend fun finish() {
+    private fun watchSpeech() {
+        val watch = SpeechWatch()
+        speechWatch = watch
+        speechJob = viewModelScope.launch(start = CoroutineStart.UNDISPATCHED) {
+            recorder.levelsDb.collect { chunk ->
+                // Use the same worker as start, stop and user dismissal, and ignore stale chunks
+                // from a previous recording after the worker has moved on.
+                commands.trySend {
+                    if (speechWatch === watch && recording(state.value)) {
+                        when (val event = watch.accept(chunk.dbfs, chunk.elapsedMs)) {
+                            is SpeechEvent.Warning -> mutableState.update { it.copy(silencePrompt = event.prompt) }
+                            SpeechEvent.Resumed -> mutableState.update { it.copy(silencePrompt = null) }
+                            is SpeechEvent.Expired -> finish(discardForSilence = event.kind == SilenceKind.NO_SPEECH)
+                            null -> Unit
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    private fun stopSpeechWatch() {
+        speechJob?.cancel()
+        speechJob = null
+        speechWatch = null
+        mutableState.update { it.copy(silencePrompt = null) }
+    }
+
+    private suspend fun finish(discardForSilence: Boolean = false) {
         val draft = state.value.draft ?: return
         val step = draft.step as? FlowStep.Take ?: return
         if (step.phase != TakePhase.RECORDING) return
         val file = draft.takes[step.number]?.filePath ?: return
+        stopSpeechWatch()
         mutableState.update { it.copy(busy = true) }
         try {
             val stopped = recorder.stop()
-            val analysis = analyzer.analyze(file)
-            if (analysis != null) {
-                apply(FlowEvent.RecordingFinished(analysis))
+            if (discardForSilence) {
+                if (apply(FlowEvent.TakeDiscarded)) problem(RecordProblem.NO_SPEECH)
+                return
+            }
+            val result = analyzer.analyzeRecording(file)
+            if (result != null) {
+                apply(FlowEvent.RecordingFinished(result.analysis, result.roomToneMs))
             } else {
                 apply(FlowEvent.TakeDiscarded)
                 problem(if (stopped is Outcome.Failure) RecordProblem.RECORDING else RecordProblem.ANALYSIS)
@@ -410,8 +461,11 @@ class RecordViewModel(
         val draft = state.value.draft ?: return
         var takes = draft.takes
         for (take in RecordingFlow.needsAnalysis(draft)) {
-            val analysis = analyzer.analyze(take.filePath)
-            takes = takes + (take.number to take.copy(analysis = analysis))
+            val result = analyzer.analyzeRecording(take.filePath)
+            takes = takes + (take.number to take.copy(
+                analysis = result?.analysis,
+                roomToneMs = result?.roomToneMs ?: take.roomToneMs,
+            ))
         }
         val updated = draft.copy(takes = takes)
         if (updated != draft) drafts.update(account, updated)
@@ -463,7 +517,7 @@ class RecordViewModel(
             val submitted = submissions.firstOrNull { it.contributionId == draft.contributionId }
             mutableState.update {
                 it.copy(saved = draft, draft = null, submission = submitted?.state ?: SubmissionState.QUEUED,
-                    publicCode = submitted?.publicCode, problem = null)
+                    publicCode = submitted?.publicCode, submissionProblem = submitted?.problem, problem = null)
             }
         } finally {
             mutableState.update { it.copy(busy = false) }
@@ -473,7 +527,7 @@ class RecordViewModel(
     private suspend fun newDraft() {
         val replacement = drafts.start(account)
         mutableState.update {
-            it.copy(draft = replacement, saved = null, publicCode = null, chosenKind = ContributionKind.WORD,
+            it.copy(draft = replacement, saved = null, publicCode = null, submissionProblem = null, chosenKind = ContributionKind.WORD,
                 dialog = null, problem = null, flowError = null)
         }
     }

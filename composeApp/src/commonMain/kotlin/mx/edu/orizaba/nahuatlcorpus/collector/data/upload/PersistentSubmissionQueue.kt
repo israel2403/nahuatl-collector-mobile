@@ -63,7 +63,7 @@ class PersistentSubmissionQueue(
     }
 
     override fun submissions(accountId: String): Flow<List<Submission>> = dao.observe(accountId).map { rows ->
-        rows.map { Submission(it.contributionId, it.nahuatlText, state(it.state), it.publicCode) }
+        rows.map { Submission(it.contributionId, it.nahuatlText, state(it.state), it.publicCode, it.problem) }
     }
 
     /** Schedules every unfinished contribution of [accountId]; called when its owner signs in or opens the app. */

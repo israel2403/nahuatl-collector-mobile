@@ -13,7 +13,11 @@ import kotlinx.io.writeString
 import mx.edu.orizaba.nahuatlcorpus.shared.audio.WavFormat
 import mx.edu.orizaba.nahuatlcorpus.shared.audio.WavParser
 import mx.edu.orizaba.nahuatlcorpus.shared.audio.WavWriter
+import mx.edu.orizaba.nahuatlcorpus.shared.domain.MIN_TAKE_MS
+import mx.edu.orizaba.nahuatlcorpus.shared.domain.Sha256
+import mx.edu.orizaba.nahuatlcorpus.shared.dsp.Pcm16
 import mx.edu.orizaba.nahuatlcorpus.shared.dsp.RecordingQuality
+import mx.edu.orizaba.nahuatlcorpus.shared.dsp.VoiceActivity
 import mx.edu.orizaba.nahuatlcorpus.shared.jsonapi.Outcome
 import mx.edu.orizaba.nahuatlcorpus.shared.jsonapi.getOrNull
 import kotlin.math.PI
@@ -106,4 +110,52 @@ class WavTakeAnalyzerTest {
         SystemFileSystem.sink(garbage).buffered().use { it.writeString("not a wav file at all") }
         analyzer.analyze(garbage.toString()) shouldBe null
     }
+    @Test
+    fun trimsToSpeechPaddingAndHashesTheReplacedWav() = runTest {
+        val original = ShortArray(rate) + take(1000) + ShortArray(rate)
+        val region = assertNotNull(VoiceActivity.speechRegion(Pcm16.toFloat(original), rate))
+        val path = interruptedFile(original)
+        val analyzer = WavTakeAnalyzer(StandardTestDispatcher(testScheduler))
+        val analyzed = assertNotNull(analyzer.analyzeRecording(path.toString()))
+        val info = SystemFileSystem.source(path).buffered().use { assertNotNull(WavParser.parse(it).getOrNull()) }
+        val expectedFrames = region.last - region.first + 1 + rate * 900 / 1000
+        info.durationMs shouldBe expectedFrames * 1000L / rate
+        analyzed.analysis.durationMs shouldBe info.durationMs
+        analyzed.roomToneMs shouldBe 500
+        val hash = SystemFileSystem.source(path).buffered().use { Sha256.compute(it).getOrNull()?.toHex() }
+        analyzed.analysis.sha256Hex shouldBe hash
+        SystemFileSystem.exists(Path("$path.repair")) shouldBe false
+    }
+
+    @Test
+    fun keepsOnlyAvailableLeadingRoomToneAndDoesNotShortenSilence() = runTest {
+        val path = interruptedFile(take(500).copyOfRange(rate * 480 / 1000, rate * 1000 / 1000))
+        val analyzer = WavTakeAnalyzer(StandardTestDispatcher(testScheduler))
+        val result = assertNotNull(analyzer.analyzeRecording(path.toString()))
+        assertTrue(assertNotNull(result.roomToneMs) in 0 until 500)
+        assertTrue(result.analysis.durationMs >= MIN_TAKE_MS)
+
+        val silent = interruptedFile(ShortArray(rate / 5))
+        val original = assertNotNull(analyzer.analyze(silent.toString()))
+        val untouched = assertNotNull(analyzer.analyzeRecording(silent.toString()))
+        untouched.analysis shouldBe original
+        untouched.roomToneMs shouldBe null
+    }
+
+    @Test
+    fun failedReplacementLeavesTheOriginalWavReadable() = runTest {
+        val path = interruptedFile(ShortArray(rate) + take(800) + ShortArray(rate))
+        val analyzer = WavTakeAnalyzer(StandardTestDispatcher(testScheduler))
+        val original = assertNotNull(analyzer.analyze(path.toString()))
+        val blocked = Path("$path.repair")
+        SystemFileSystem.createDirectories(blocked)
+        val marker = Path(blocked, "occupied")
+        SystemFileSystem.sink(marker).close()
+        files += marker
+        files += blocked
+        val analyzed = assertNotNull(analyzer.analyzeRecording(path.toString()))
+        analyzed.analysis shouldBe original
+        analyzer.analyze(path.toString()) shouldBe original
+    }
+
 }

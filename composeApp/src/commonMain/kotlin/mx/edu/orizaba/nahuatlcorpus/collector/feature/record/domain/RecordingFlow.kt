@@ -17,7 +17,7 @@ sealed interface FlowEvent {
     data class RecordingStarted(val filePath: String, val roomToneMs: Int) : FlowEvent
 
     /** Recording stopped (by the user, the 30 s limit, or an interruption) and was analyzed. */
-    data class RecordingFinished(val analysis: TakeAnalysis) : FlowEvent
+    data class RecordingFinished(val analysis: TakeAnalysis, val roomToneMs: Int? = null) : FlowEvent
 
     data object TakeConfirmed : FlowEvent
 
@@ -87,7 +87,11 @@ object RecordingFlow {
             is FlowEvent.RecordingFinished -> {
                 val take = (step as? FlowStep.Take)?.let { draft.takes[it.number] }
                 if (step is FlowStep.Take && step.phase == TakePhase.RECORDING && take != null) {
-                    val updated = take.copy(state = TakeState.UNREVIEWED, analysis = event.analysis)
+                    val updated = take.copy(
+                        state = TakeState.UNREVIEWED,
+                        analysis = event.analysis,
+                        roomToneMs = event.roomToneMs ?: take.roomToneMs,
+                    )
                     draft.copy(step = step.copy(phase = TakePhase.REVIEWING), takes = draft.takes + (step.number to updated))
                 } else {
                     null

@@ -170,4 +170,20 @@ class CollectorScreensTest {
         compose.runOnIdle { assertEquals(RecordIntent.Save, intent) }
     }
 
+    @Test
+    fun savedHeaderUpdatesWithEachUploadStatusAndFailureReason() {
+        val state = mutableStateOf(RecordState(saved = RecordingDraft("draft"), initialLoading = false))
+        compose.setContent { TepetlTheme { RecordScreen(state.value) {} } }
+        fun show(status: SubmissionState, title: String, message: String, problem: String? = null) {
+            compose.runOnIdle { state.value = state.value.copy(submission = status, submissionProblem = problem) }
+            compose.onNodeWithText(title).assertExists()
+            compose.onNodeWithText(message).assertExists()
+        }
+        show(SubmissionState.QUEUED, "Registro guardado", "Se enviará automáticamente en cuanto haya conexión a Internet.")
+        show(SubmissionState.UPLOADING, "Enviando registro…", "Estamos subiendo tus 3 tomas. Puedes seguir usando la app.")
+        show(SubmissionState.SUBMITTED, "Registro enviado", "Tu grabación ya forma parte del corpus. ¡Gracias por tu aporte!")
+        show(SubmissionState.NEEDS_ATTENTION, "No se pudo enviar", "Ya registraste esta expresión en esta variante.", "DUPLICATE_EXPRESSION")
+        show(SubmissionState.NEEDS_ATTENTION, "No se pudo enviar", "El servidor rechazó este registro. Contacta al administrador.")
+    }
+
 }

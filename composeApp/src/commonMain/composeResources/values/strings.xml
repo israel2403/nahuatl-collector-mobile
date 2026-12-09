@@ -70,8 +70,8 @@
     <string name="sign_out_hint">Podrás continuar tu borrador al volver a iniciar sesión.</string>
     <string name="pending_logout">Hay grabaciones pendientes de subir.</string>
     <string name="save">Guardar registro</string>
-    <string name="saved">Registro guardado localmente</string>
-    <string name="saved_hint">El audio y sus datos se guardaron correctamente en este dispositivo. Podrá sincronizarlos cuando tenga conexión a Internet.</string>
+    <string name="saved">Registro guardado</string>
+    <string name="saved_hint">Se enviará automáticamente en cuanto haya conexión a Internet.</string>
     <string name="another">Registrar otro audio</string>
     <string name="queued">Pendiente</string>
     <string name="uploading">Enviando</string>
@@ -155,4 +155,17 @@
     <string name="delete_take_accept">Eliminar</string>
     <string name="play_take">Reproducir toma %1$d</string>
     <string name="stop_take">Detener toma %1$d</string>
+    <string name="no_voice_title">No escuchamos tu voz</string>
+    <string name="no_voice_countdown">Si no hablas en %1$d s, descartaremos esta toma.</string>
+    <string name="finished_speaking_title">¿Terminaste?</string>
+    <string name="finished_speaking_countdown">Detendremos la grabación en %1$d s.</string>
+    <string name="keep_recording">Seguir grabando</string>
+    <string name="silence_discarded">Toma descartada: no se detectó voz.</string>
+    <string name="sending_title">Enviando registro…</string>
+    <string name="sending_hint">Estamos subiendo tus 3 tomas. Puedes seguir usando la app.</string>
+    <string name="sent_title">Registro enviado</string>
+    <string name="sent_hint">Tu grabación ya forma parte del corpus. ¡Gracias por tu aporte!</string>
+    <string name="send_failed_title">No se pudo enviar</string>
+    <string name="send_duplicate">Ya registraste esta expresión en esta variante.</string>
+    <string name="send_rejected">El servidor rechazó este registro. Contacta al administrador.</string>
 </resources>

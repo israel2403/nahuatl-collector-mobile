@@ -6,6 +6,7 @@ import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
@@ -205,6 +206,37 @@ class RecordViewModelTest {
         assertEquals(1, uploads.value.size)
     }
 
+    @Test
+    fun noSpeechDiscardsTheFileAndReturnsToReady() = withFixture {
+        ready()
+        send(RecordIntent.Start)
+        val path = persisted?.takes?.get(1)?.filePath
+        feed(5_000)
+        assertEquals(SilencePrompt(SilenceKind.NO_SPEECH, 3), model.state.value.silencePrompt)
+        feed(3_000)
+        assertEquals(FlowStep.Take(1, TakePhase.READY), persisted?.step)
+        assertTrue(persisted?.takes.orEmpty().isEmpty())
+        assertEquals(listOf(path), deleted)
+        assertEquals(RecordProblem.NO_SPEECH, model.state.value.problem)
+        assertNull(model.state.value.silencePrompt)
+    }
+
+    @Test
+    fun speechClosesThePromptAndTrailingSilenceStopsForReview() = withFixture {
+        ready()
+        send(RecordIntent.Start)
+        feed(5_000)
+        feed(200, -31.0)
+        assertNull(model.state.value.silencePrompt)
+        feed(3_000)
+        assertEquals(SilencePrompt(SilenceKind.TRAILING, 2), model.state.value.silencePrompt)
+        feed(2_000)
+        assertEquals(FlowStep.Take(1, TakePhase.REVIEWING), persisted?.step)
+        assertEquals(125, persisted?.takes?.get(1)?.roomToneMs)
+        assertTrue(deleted.isEmpty())
+        assertNull(model.state.value.silencePrompt)
+    }
+
     private fun withFixture(block: suspend Fixture.() -> Unit) = runTest {
         Dispatchers.setMain(StandardTestDispatcher(testScheduler))
         val fixture = Fixture(this)
@@ -225,6 +257,9 @@ class RecordViewModelTest {
         var saveGate: CompletableDeferred<Unit>? = null
         var prosody = Prosody(900, 150.0, 1.0, 50)
         var queueGate: CompletableDeferred<Unit>? = null
+        val deleted = mutableListOf<String>()
+        private val db = MutableSharedFlow<AudioLevelDb>(extraBufferCapacity = 8)
+        private var captured = 0L
         val playbackCalls = mutableListOf<String>()
         val uploads = MutableStateFlow<List<Submission>>(emptyList())
         lateinit var model: RecordViewModel
@@ -240,11 +275,12 @@ class RecordViewModelTest {
             override suspend fun delete(accountId: String) { persisted = null }
         }
         private val files = object : DraftFiles {
-            override suspend fun delete(paths: Set<String>) = Unit
+            override suspend fun delete(paths: Set<String>) { deleted += paths }
             override suspend fun deleteAllExcept(accountId: String, keep: Set<String>) = Unit
         }
         private val recorder = object : AudioRecorder {
             override val levels = emptyFlow<Float>()
+            override val levelsDb = db
             override val elapsedMs = MutableStateFlow(0L)
             override val autoStops = emptyFlow<StopReason>()
             override suspend fun start(filePath: String) = Outcome.Success(RecordingStarted(500))
@@ -278,11 +314,22 @@ class RecordViewModelTest {
                 session, StubAuth(Outcome.Success(session)),
                 DraftRepository(store, files, { "draft-${++sequence}" }, { 1L }),
                 DemoCatalogRepository(listOf(CatalogItem("otros", "Otros")), listOf(CatalogItem("otra", "Otra"))),
-                recorder, TakeAnalyzer { TakeAnalysis(it, 1400, -6.0, false, quality, prosody) }, player,
+                recorder, object : TakeAnalyzer {
+                    override suspend fun analyze(filePath: String) = TakeAnalysis(filePath, 1400, -6.0, false, quality, prosody)
+                    override suspend fun analyzeRecording(filePath: String) = AnalyzedRecording(analyze(filePath), 125)
+                }, player,
                 DraftAudioPaths { _, id, take -> "$id/$take.wav" }, MicrophonePermission { true }, queue,
             )
             owner.put("record", model)
             scope.runCurrent()
+        }
+
+        fun feed(durationMs: Int, dbfs: Double = Double.NEGATIVE_INFINITY) {
+            repeat(durationMs / 50) {
+                captured += 50
+                assertTrue(db.tryEmit(AudioLevelDb(dbfs, captured)))
+                scope.runCurrent()
+            }
         }
 
         fun close() { owner.clear() }

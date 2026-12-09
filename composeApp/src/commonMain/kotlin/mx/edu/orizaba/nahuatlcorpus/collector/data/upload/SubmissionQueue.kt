@@ -12,6 +12,7 @@ data class Submission(
     val state: SubmissionState,
     /** The recording service's contribution resource attribute, once available. */
     val publicCode: String? = null,
+    val problem: String? = null,
 )
 
 /**

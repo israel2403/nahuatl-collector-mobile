@@ -28,7 +28,9 @@ import mx.edu.orizaba.nahuatlcorpus.shared.domain.REQUIRED_TAKES
 import mx.edu.orizaba.nahuatlcorpus.shared.domain.TakeStyle
 import mx.edu.orizaba.nahuatlcorpus.shared.dsp.RecordingQuality
 import mx.edu.orizaba.nahuatlcorpus.shared.dsp.TakeVariation
+import mx.edu.orizaba.nahuatlcorpus.shared.jsonapi.ErrorCode
 import org.jetbrains.compose.resources.DrawableResource
+import org.jetbrains.compose.resources.StringResource
 import org.jetbrains.compose.resources.stringResource
 
 private const val LIMIT_MS = 30_000L
@@ -196,31 +198,45 @@ internal fun ReviewScreen(state: RecordState, draft: RecordingDraft, step: FlowS
 @Composable
 internal fun SavedScreen(state: RecordState, onIntent: (RecordIntent) -> Unit) {
     val saved = state.saved ?: return
+    val status = when (state.submission) {
+        SubmissionState.QUEUED -> SavedStatus(
+            Res.string.saved, Res.string.saved_hint, Res.string.queued, Res.drawable.ms_save,
+            TepetlColors.tertiaryFixed, TepetlColors.onTertiaryFixedVariant,
+        )
+        SubmissionState.UPLOADING -> SavedStatus(
+            Res.string.sending_title, Res.string.sending_hint, Res.string.uploading, Res.drawable.ms_schedule,
+            TepetlColors.surfaceContainer, TepetlColors.primary,
+        )
+        SubmissionState.SUBMITTED -> SavedStatus(
+            Res.string.sent_title, Res.string.sent_hint, Res.string.submitted, Res.drawable.ms_check_circle_fill,
+            TepetlColors.secondaryContainer, TepetlColors.primary,
+        )
+        SubmissionState.NEEDS_ATTENTION -> SavedStatus(
+            Res.string.send_failed_title,
+            if (state.submissionProblem == ErrorCode.DUPLICATE_EXPRESSION.name) Res.string.send_duplicate else Res.string.send_rejected,
+            Res.string.upload_failed, Res.drawable.ms_tips_and_updates,
+            TepetlColors.errorContainer, TepetlColors.onErrorContainer,
+        )
+    }
     Column(Modifier.fillMaxWidth().padding(horizontal = 8.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-        Box(Modifier.size(96.dp).background(TepetlColors.secondaryContainer.copy(alpha = .6f), CircleShape),
+        Box(Modifier.size(96.dp).background(status.fill.copy(alpha = .6f), CircleShape),
             contentAlignment = Alignment.Center) {
-            Spacer(Modifier.size(80.dp).background(TepetlColors.secondaryContainer, CircleShape))
-            Box(Modifier.size(56.dp).shadow(3.dp, CircleShape).background(TepetlColors.primary, CircleShape),
+            Spacer(Modifier.size(80.dp).background(status.fill, CircleShape))
+            Box(Modifier.size(56.dp).shadow(3.dp, CircleShape).background(status.ink, CircleShape),
                 contentAlignment = Alignment.Center) {
-                SymbolIcon(Res.drawable.ms_check_circle_fill, size = 34, tint = TepetlColors.onPrimary)
+                SymbolIcon(status.icon, size = 34, tint = TepetlColors.onPrimary)
             }
-            Spacer(Modifier.align(Alignment.TopEnd).size(12.dp).background(TepetlColors.primaryFixedDim, CircleShape))
-            Spacer(Modifier.align(Alignment.BottomStart).size(8.dp).background(TepetlColors.secondary, CircleShape))
+            Spacer(Modifier.align(Alignment.TopEnd).size(12.dp).background(status.fill, CircleShape))
+            Spacer(Modifier.align(Alignment.BottomStart).size(8.dp).background(status.ink, CircleShape))
         }
         Spacer(Modifier.height(16.dp))
-        Text(stringResource(Res.string.saved), style = MaterialTheme.typography.headlineMedium, textAlign = TextAlign.Center)
+        Text(stringResource(status.title), style = MaterialTheme.typography.headlineMedium, textAlign = TextAlign.Center)
         Spacer(Modifier.height(8.dp))
-        Text(stringResource(Res.string.saved_hint), style = MaterialTheme.typography.bodyMedium,
+        Text(stringResource(status.message), style = MaterialTheme.typography.bodyMedium,
             color = TepetlColors.onSurfaceVariant, textAlign = TextAlign.Center)
     }
     Panel(elevation = 1.dp) {
-        val status = stringResource(when (state.submission) {
-            SubmissionState.QUEUED -> Res.string.queued
-            SubmissionState.UPLOADING -> Res.string.uploading
-            SubmissionState.SUBMITTED -> Res.string.submitted
-            SubmissionState.NEEDS_ATTENTION -> Res.string.upload_failed
-        })
-        val sent = state.submission == SubmissionState.SUBMITTED
+        val label = stringResource(status.label)
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Box(Modifier.size(36.dp).background(TepetlColors.surfaceContainerLow, MaterialTheme.shapes.small),
                 contentAlignment = Alignment.Center) {
@@ -232,9 +248,7 @@ internal fun SavedScreen(state: RecordState, onIntent: (RecordIntent) -> Unit) {
                 Text(state.publicCode?.takeIf { it.isNotBlank() } ?: stringResource(Res.string.identifier_pending),
                     style = MaterialTheme.typography.titleMedium)
             }
-            Pill(status, if (sent) TepetlColors.secondaryContainer else TepetlColors.tertiaryFixed,
-                if (sent) TepetlColors.onSecondaryContainer else TepetlColors.onTertiaryFixedVariant,
-                symbol = if (sent) Res.drawable.ms_check_circle_fill else Res.drawable.ms_schedule, small = true)
+            Pill(label, status.fill, status.ink, symbol = status.icon, small = true)
         }
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -244,7 +258,7 @@ internal fun SavedScreen(state: RecordState, onIntent: (RecordIntent) -> Unit) {
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 SummaryValue(stringResource(Res.string.duration), clock(saved.confirmedTakes.sumOf { it.analysis?.durationMs ?: 0L }),
                     Modifier.weight(1f))
-                SummaryValue(stringResource(Res.string.sync), status, Modifier.weight(1f))
+                SummaryValue(stringResource(Res.string.sync), label, Modifier.weight(1f))
             }
         }
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -256,6 +270,36 @@ internal fun SavedScreen(state: RecordState, onIntent: (RecordIntent) -> Unit) {
         }
     }
     Action(stringResource(Res.string.another), { onIntent(RecordIntent.Another) }, symbol = Res.drawable.ms_mic)
+}
+
+private data class SavedStatus(
+    val title: StringResource,
+    val message: StringResource,
+    val label: StringResource,
+    val icon: DrawableResource,
+    val fill: Color,
+    val ink: Color,
+)
+
+@Composable
+internal fun SilenceDialog(prompt: SilencePrompt, onKeepRecording: () -> Unit) {
+    val noSpeech = prompt.kind == SilenceKind.NO_SPEECH
+    AlertDialog(
+        onDismissRequest = onKeepRecording,
+        title = { Text(stringResource(if (noSpeech) Res.string.no_voice_title else Res.string.finished_speaking_title)) },
+        text = {
+            Text(
+                stringResource(if (noSpeech) Res.string.no_voice_countdown else Res.string.finished_speaking_countdown,
+                    prompt.seconds),
+                Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+            )
+        },
+        confirmButton = {
+            TextButton(onClick = onKeepRecording, modifier = Modifier.heightIn(min = 48.dp)) {
+                Text(stringResource(Res.string.keep_recording))
+            }
+        },
+    )
 }
 
 @Composable

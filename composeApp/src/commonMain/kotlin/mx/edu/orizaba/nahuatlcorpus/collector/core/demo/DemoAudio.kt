@@ -23,6 +23,7 @@ import mx.edu.orizaba.nahuatlcorpus.collector.feature.record.domain.RecordingDra
 import mx.edu.orizaba.nahuatlcorpus.collector.feature.record.domain.TakeAnalysis
 import mx.edu.orizaba.nahuatlcorpus.collector.platform.AudioPlayer
 import mx.edu.orizaba.nahuatlcorpus.collector.platform.AudioRecorder
+import mx.edu.orizaba.nahuatlcorpus.collector.platform.AudioLevelDb
 import mx.edu.orizaba.nahuatlcorpus.collector.platform.RecorderError
 import mx.edu.orizaba.nahuatlcorpus.collector.platform.RecordingStarted
 import mx.edu.orizaba.nahuatlcorpus.collector.platform.StopReason
@@ -50,9 +51,11 @@ private const val SAMPLE_RATE = 48_000
 
 internal class DemoAudioRecorder(private val files: DemoAudioFiles, private val scope: CoroutineScope) : AudioRecorder {
     private val signal = MutableSharedFlow<Float>(extraBufferCapacity = 8)
+    private val dbSignal = MutableSharedFlow<AudioLevelDb>(extraBufferCapacity = 8)
     private val elapsed = MutableStateFlow(0L)
     private val ended = MutableSharedFlow<StopReason>(extraBufferCapacity = 1)
     override val levels = signal.asSharedFlow()
+    override val levelsDb = dbSignal.asSharedFlow()
     override val elapsedMs = elapsed.asStateFlow()
     override val autoStops = ended.asSharedFlow()
     private val mutex = Mutex()
@@ -77,6 +80,7 @@ internal class DemoAudioRecorder(private val files: DemoAudioFiles, private val 
                 val level = if (elapsed.value <= ROOM_TONE_MS) .055f
                     else (.15 + abs(sin(elapsed.value / 135.0)) * .68).toFloat()
                 signal.tryEmit(level)
+                dbSignal.tryEmit(AudioLevelDb(level * 60.0 - 60.0, elapsed.value))
             }
             mutex.withLock { finish() }
             ended.emit(StopReason.TIME_LIMIT)

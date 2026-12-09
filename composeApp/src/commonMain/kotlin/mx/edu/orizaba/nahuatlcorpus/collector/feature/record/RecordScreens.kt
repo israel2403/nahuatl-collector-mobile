@@ -102,6 +102,9 @@ internal fun RecordScreen(state: RecordState, onIntent: (RecordIntent) -> Unit) 
         }
     }
     state.dialog?.let { RecordModal(it, state, onIntent) }
+    if (step is FlowStep.Take && step.phase == TakePhase.RECORDING) {
+        state.silencePrompt?.let { SilenceDialog(it) { onIntent(RecordIntent.KeepRecording) } }
+    }
 }
 
 @Composable
@@ -333,4 +336,5 @@ private fun recordError(problem: RecordProblem) = stringResource(when (problem) 
     RecordProblem.RECORDING -> Res.string.record_error
     RecordProblem.ANALYSIS -> Res.string.analysis_error
     RecordProblem.PLAYBACK -> Res.string.play_error
+    RecordProblem.NO_SPEECH -> Res.string.silence_discarded
 })

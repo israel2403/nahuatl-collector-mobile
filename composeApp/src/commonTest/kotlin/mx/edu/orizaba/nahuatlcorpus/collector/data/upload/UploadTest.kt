@@ -201,6 +201,7 @@ class UploadTest {
         queue.process(contributionId) shouldBe ProcessResult.DONE
         dao.rows.value.single().state shouldBe "NEEDS_ATTENTION"
         dao.rows.value.single().problem shouldBe "DUPLICATE_EXPRESSION"
+        queue.submissions(backend.userId).first().single().problem shouldBe "DUPLICATE_EXPRESSION"
     }
 }
 

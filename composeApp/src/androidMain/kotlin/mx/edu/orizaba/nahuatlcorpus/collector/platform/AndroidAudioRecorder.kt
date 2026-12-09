@@ -61,12 +61,14 @@ class AndroidAudioRecorder(
 ) : AudioRecorder {
     private val audioManager = context.applicationContext.getSystemService(AudioManager::class.java)
     private val mutableLevels = MutableSharedFlow<Float>(extraBufferCapacity = 32, onBufferOverflow = BufferOverflow.DROP_OLDEST)
+    private val mutableLevelsDb = MutableSharedFlow<AudioLevelDb>(extraBufferCapacity = 32, onBufferOverflow = BufferOverflow.DROP_OLDEST)
     private val mutableElapsed = MutableStateFlow(0L)
     private val stops = Channel<StopReason>(Channel.CONFLATED)
     private val lock = Mutex()
     private var session: Session? = null
 
     override val levels: Flow<Float> = mutableLevels.asSharedFlow()
+    override val levelsDb: Flow<AudioLevelDb> = mutableLevelsDb.asSharedFlow()
     override val elapsedMs: StateFlow<Long> = mutableElapsed.asStateFlow()
     override val autoStops: Flow<StopReason> = stops.receiveAsFlow()
 
@@ -156,8 +158,11 @@ class AndroidAudioRecorder(
             }
             runCatching { current.output.flush() }
             frames += read
-            mutableElapsed.value = frames * 1000 / rate
-            mutableLevels.tryEmit(level(chunk))
+            val elapsed = frames * 1000 / rate
+            val db = levelDb(chunk)
+            mutableElapsed.value = elapsed
+            mutableLevels.tryEmit(((db + 60) / 60).coerceIn(0.0, 1.0).toFloat())
+            mutableLevelsDb.tryEmit(AudioLevelDb(db, elapsed))
             if (mutableElapsed.value >= maxDurationMs) {
                 autoStop(StopReason.TIME_LIMIT)
                 return
@@ -221,13 +226,11 @@ class AndroidAudioRecorder(
             Outcome.Failure(ErrorCode.AUDIO_CORRUPT)
         }
 
-        /** RMS of the chunk mapped from -60..0 dBFS to 0..1 for the level bars. */
-        fun level(chunk: ShortArray): Float {
+        fun levelDb(chunk: ShortArray): Double {
             var sum = 0.0
             for (s in chunk) sum += (s / 32768.0) * (s / 32768.0)
             val rms = sqrt(sum / chunk.size)
-            val db = if (rms <= 0.0) -60.0 else 20 * log10(rms)
-            return ((db + 60) / 60).coerceIn(0.0, 1.0).toFloat()
+            return if (rms == 0.0) Double.NEGATIVE_INFINITY else 20 * log10(rms)
         }
     }
 }
