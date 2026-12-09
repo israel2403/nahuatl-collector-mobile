@@ -2,7 +2,6 @@ package mx.edu.orizaba.nahuatlcorpus.collector.platform
 
 import android.content.Context
 import android.os.Build
-import androidx.concurrent.futures.await
 import androidx.work.BackoffPolicy
 import androidx.work.Constraints
 import androidx.work.CoroutineWorker
@@ -17,6 +16,7 @@ import androidx.work.await
 import androidx.work.workDataOf
 import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
@@ -63,7 +63,7 @@ internal class WorkManagerUploadScheduler(private val context: Context) : Upload
             if (contributionId in activeUploads) return
             val manager = WorkManager.getInstance(context)
             val name = workName(contributionId)
-            val states = manager.getWorkInfosForUniqueWork(name).await()
+            val states = manager.getWorkInfosForUniqueWorkFlow(name).first()
             // Unique work can include historical attempts. Any RUNNING entry takes precedence.
             val state = states.firstOrNull { it.state == WorkInfo.State.RUNNING }?.state ?: states.firstOrNull()?.state
             val policy = policyFor(state)
