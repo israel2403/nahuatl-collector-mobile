@@ -53,6 +53,7 @@ kotlin {
         }
         androidMain.dependencies {
             implementation(libs.koin.android)
+            implementation(libs.androidx.lifecycle.process)
             implementation(libs.media3.exoplayer)
             implementation(libs.work.runtime)
         }
