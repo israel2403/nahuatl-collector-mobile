@@ -3,7 +3,12 @@ package mx.edu.orizaba.nahuatlcorpus.collector.feature.record.domain
 import mx.edu.orizaba.nahuatlcorpus.shared.domain.ContributionDraft
 import mx.edu.orizaba.nahuatlcorpus.shared.domain.ContributionKind
 import mx.edu.orizaba.nahuatlcorpus.shared.domain.TranslationState
+import mx.edu.orizaba.nahuatlcorpus.shared.domain.TakeNumber
+import mx.edu.orizaba.nahuatlcorpus.shared.domain.TakeStyle
+import mx.edu.orizaba.nahuatlcorpus.shared.dsp.Prosody
 import mx.edu.orizaba.nahuatlcorpus.shared.dsp.RecordingQuality
+import mx.edu.orizaba.nahuatlcorpus.shared.dsp.TakeVariation
+import mx.edu.orizaba.nahuatlcorpus.shared.jsonapi.getOrNull
 
 /** Where the contributor is in the recording flow. Persisted with the draft. */
 sealed interface FlowStep {
@@ -14,7 +19,9 @@ sealed interface FlowStep {
     data object EditingMetadata : FlowStep
 
     /** Recording screens for take [number] (1..REQUIRED_TAKES). */
-    data class Take(val number: Int, val phase: TakePhase) : FlowStep
+    data class Take(val number: Int, val phase: TakePhase) : FlowStep {
+        val style: TakeStyle? get() = TakeNumber.of(number).getOrNull()?.let(TakeStyle::forTake)
+    }
 
     /** All takes confirmed; waiting for "Guardar registro" to move it into the upload queue. */
     data object Complete : FlowStep
@@ -68,6 +75,7 @@ data class TakeAnalysis(
     val peakDbfs: Double,
     val clipped: Boolean,
     val quality: RecordingQuality,
+    val prosody: Prosody? = null,
 )
 
 /** One take of the draft. */
@@ -95,6 +103,16 @@ data class RecordingDraft(
     /** Takes the contributor confirmed, in order. */
     val confirmedTakes: List<DraftTake>
         get() = takes.values.filter { it.state == TakeState.CONFIRMED }.sortedBy { it.number }
+
+    /** Compares a reviewing take with the current first take, including after a retake. */
+    internal fun reviewVariation(): TakeVariation {
+        val review = step as? FlowStep.Take ?: return TakeVariation.UNKNOWN
+        val style = review.style ?: return TakeVariation.UNKNOWN
+        if (review.phase != TakePhase.REVIEWING || style == TakeStyle.NORMAL) return TakeVariation.UNKNOWN
+        val first = takes[1]?.analysis?.prosody ?: return TakeVariation.UNKNOWN
+        val current = takes[review.number]?.analysis?.prosody ?: return TakeVariation.UNKNOWN
+        return TakeVariation.of(style, first, current)
+    }
 
     /** Files referenced by this draft. */
     val files: Set<String> get() = takes.values.mapTo(mutableSetOf()) { it.filePath }

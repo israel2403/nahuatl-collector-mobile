@@ -12,8 +12,10 @@ import mx.edu.orizaba.nahuatlcorpus.collector.feature.record.domain.TakeAnalysis
 import mx.edu.orizaba.nahuatlcorpus.collector.feature.record.domain.TakePhase
 import mx.edu.orizaba.nahuatlcorpus.shared.domain.ContributionKind
 import mx.edu.orizaba.nahuatlcorpus.shared.domain.TranslationState
+import mx.edu.orizaba.nahuatlcorpus.shared.dsp.Prosody
 import mx.edu.orizaba.nahuatlcorpus.shared.dsp.RecordingQuality
 import kotlin.test.Test
+import kotlin.test.assertNotNull
 
 private class InMemoryStore : DraftStore {
     val rows = mutableMapOf<String, Pair<Int, String>>()
@@ -98,4 +100,31 @@ class DraftRepositoryTest {
         DraftCodec.decode("{not json", DraftCodec.SCHEMA_VERSION) shouldBe null
         DraftCodec.decode(DraftCodec.encode(RecordingDraft("c")), DraftCodec.SCHEMA_VERSION + 1) shouldBe null
     }
+    @Test
+    fun readsVersionOneAndRoundTripsVersionTwoProsody() {
+        val v1 = """
+            {
+              "contributionId":"legacy", "step":{"type":"take","number":2,"phase":"READY"}, "kind":"WORD",
+              "metadata":{"nahuatlText":"Tletl","translationState":"COMPLETE","spanishText":"Fuego",
+                          "knownWord":"","knownWordMeaning":"","notes":""},
+              "takes":[{"number":1,"filePath":"one.wav","state":"CONFIRMED","roomToneMs":500,
+                        "analysis":{"sha256":"h","durationMs":1300,"peakDbfs":-6.0,"clipped":false,"quality":"OPTIMAL"}}],
+              "updatedAt":42
+            }
+        """.trimIndent()
+        val legacy = assertNotNull(DraftCodec.decode(v1, 1))
+        legacy.step shouldBe FlowStep.Take(2, TakePhase.READY)
+        legacy.metadata.nahuatlText shouldBe "Tletl"
+        val take = legacy.confirmedTakes.single()
+        val analysis = assertNotNull(take.analysis)
+        analysis.prosody shouldBe null
+        DraftCodec.SCHEMA_VERSION shouldBe 2
+        DraftCodec.decode(DraftCodec.encode(legacy), 2) shouldBe legacy
+
+        val upgraded = legacy.copy(takes = mapOf(
+            1 to take.copy(analysis = analysis.copy(prosody = Prosody(810, 153.0, 2.5, 71))),
+        ))
+        DraftCodec.decode(DraftCodec.encode(upgraded), 2) shouldBe upgraded
+    }
+
 }

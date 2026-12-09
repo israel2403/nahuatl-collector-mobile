@@ -25,14 +25,16 @@ import mx.edu.orizaba.nahuatlcorpus.collector.data.upload.SubmissionState
 import mx.edu.orizaba.nahuatlcorpus.collector.feature.record.domain.*
 import mx.edu.orizaba.nahuatlcorpus.collector.generated.resources.*
 import mx.edu.orizaba.nahuatlcorpus.shared.domain.REQUIRED_TAKES
+import mx.edu.orizaba.nahuatlcorpus.shared.domain.TakeStyle
 import mx.edu.orizaba.nahuatlcorpus.shared.dsp.RecordingQuality
+import mx.edu.orizaba.nahuatlcorpus.shared.dsp.TakeVariation
 import org.jetbrains.compose.resources.DrawableResource
 import org.jetbrains.compose.resources.stringResource
 
 private const val LIMIT_MS = 30_000L
 
 @Composable
-internal fun ReadyScreen(state: RecordState, draft: RecordingDraft, onIntent: (RecordIntent) -> Unit) {
+internal fun ReadyScreen(state: RecordState, draft: RecordingDraft, style: TakeStyle?, onIntent: (RecordIntent) -> Unit) {
     Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Term(state, draft)
@@ -47,6 +49,7 @@ internal fun ReadyScreen(state: RecordState, draft: RecordingDraft, onIntent: (R
             }
         }
     }
+    if (style != null) TakeInstruction(takeStyleInstruction(style))
     Panel(TepetlColors.surfaceContainerLow, padding = 24.dp) {
         Wave(emptyList(), Modifier.padding(vertical = 8.dp))
         Row(Modifier.align(Alignment.CenterHorizontally), verticalAlignment = Alignment.Bottom,
@@ -60,13 +63,13 @@ internal fun ReadyScreen(state: RecordState, draft: RecordingDraft, onIntent: (R
 }
 
 @Composable
-internal fun RecordingScreen(state: RecordState, draft: RecordingDraft, onIntent: (RecordIntent) -> Unit) {
+internal fun RecordingScreen(state: RecordState, draft: RecordingDraft, style: TakeStyle?, onIntent: (RecordIntent) -> Unit) {
     Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Term(state, draft)
         Text(draft.metadata.nahuatlText, style = MaterialTheme.typography.headlineMedium, textAlign = TextAlign.Center)
-        Text(stringResource(if (state.elapsedMs < 500) Res.string.room_tone else Res.string.speak),
-            style = MaterialTheme.typography.bodyMedium, color = TepetlColors.onSurfaceVariant, textAlign = TextAlign.Center)
+        if (state.elapsedMs < 500) TakeInstruction(stringResource(Res.string.room_tone))
+        else if (style != null) TakeInstruction(takeStyleInstruction(style))
     }
     Panel(padding = 24.dp, spacing = 24.dp, elevation = 1.dp) {
         Box(Modifier.align(Alignment.CenterHorizontally)) {
@@ -178,6 +181,20 @@ internal fun ReviewScreen(state: RecordState, draft: RecordingDraft, step: FlowS
     if (duplicate != null) Problem(stringResource(Res.string.duplicate, duplicate.sameAs))
     Text(stringResource(Res.string.check_audio), Modifier.fillMaxWidth().padding(horizontal = 8.dp),
         style = MaterialTheme.typography.titleMedium, textAlign = TextAlign.Center)
+    if (draft.reviewVariation() == TakeVariation.TOO_SIMILAR) {
+        val warning = when (step.style) {
+            TakeStyle.SLOWER -> Res.string.take_slower_warning
+            TakeStyle.EXPRESSIVE -> Res.string.take_expressive_warning
+            else -> null
+        }
+        if (warning != null) Panel(TepetlColors.tertiaryFixed) {
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                SymbolIcon(Res.drawable.ms_tips_and_updates, size = 20, tint = TepetlColors.onTertiaryFixedVariant)
+                Text(stringResource(warning), color = TepetlColors.onTertiaryFixedVariant,
+                    style = MaterialTheme.typography.bodyMedium)
+            }
+        }
+    }
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Action(stringResource(Res.string.confirm), { onIntent(RecordIntent.ConfirmTake) },
             enabled = playable && finished, symbol = Res.drawable.ms_check)
@@ -401,3 +418,23 @@ private fun qualityText(quality: RecordingQuality) = stringResource(when (qualit
     RecordingQuality.TOO_SHORT -> Res.string.short_audio
     RecordingQuality.SILENT -> Res.string.silent
 })
+
+@Composable
+internal fun takeStyleLabel(style: TakeStyle): String = stringResource(when (style) {
+    TakeStyle.NORMAL -> Res.string.take_normal
+    TakeStyle.SLOWER -> Res.string.take_slower
+    TakeStyle.EXPRESSIVE -> Res.string.take_expressive
+})
+
+@Composable
+private fun takeStyleInstruction(style: TakeStyle): String = stringResource(when (style) {
+    TakeStyle.NORMAL -> Res.string.take_normal_instruction
+    TakeStyle.SLOWER -> Res.string.take_slower_instruction
+    TakeStyle.EXPRESSIVE -> Res.string.take_expressive_instruction
+})
+
+@Composable
+private fun TakeInstruction(text: String) {
+    Text(text, Modifier.fillMaxWidth(), style = MaterialTheme.typography.bodyMedium,
+        color = TepetlColors.onSurfaceVariant, textAlign = TextAlign.Center)
+}

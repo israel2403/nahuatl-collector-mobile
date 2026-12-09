@@ -67,11 +67,17 @@ internal fun RecordScreen(state: RecordState, onIntent: (RecordIntent) -> Unit) 
                 choosing -> KindScreen(state, onIntent)
                 metadata -> MetadataScreen(state, onIntent)
                 step is FlowStep.Take -> {
-                    Text(stringResource(Res.string.take, step.number, REQUIRED_TAKES),
-                        style = MaterialTheme.typography.labelSmall, color = TepetlColors.onSurfaceVariant)
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        Text(stringResource(Res.string.take, step.number, REQUIRED_TAKES),
+                            style = MaterialTheme.typography.labelSmall, color = TepetlColors.onSurfaceVariant)
+                        step.style?.let { Pill(takeStyleLabel(it), small = true) }
+                    }
                     when (step.phase) {
-                        TakePhase.READY -> ReadyScreen(state, draft, onIntent)
-                        TakePhase.RECORDING -> RecordingScreen(state, draft, onIntent)
+                        TakePhase.READY -> ReadyScreen(state, draft, step.style, onIntent)
+                        TakePhase.RECORDING -> RecordingScreen(state, draft, step.style, onIntent)
                         TakePhase.REVIEWING -> ReviewScreen(state, draft, step, onIntent)
                     }
                 }

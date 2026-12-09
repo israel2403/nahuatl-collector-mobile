@@ -21,6 +21,8 @@ import kotlin.math.sin
 import kotlin.random.Random
 import kotlin.test.AfterTest
 import kotlin.test.Test
+import kotlin.test.assertNotNull
+import kotlin.test.assertTrue
 
 class WavTakeAnalyzerTest {
     private val rate = 48_000
@@ -40,7 +42,8 @@ class WavTakeAnalyzerTest {
         return ShortArray(lead + speech + lead) { i ->
             val t = i.toDouble() / rate
             val voiced = i >= lead && i < lead + speech
-            val voice = if (voiced) amplitude * (sin(2 * PI * 220 * t) + 0.5 * sin(2 * PI * 440 * t)) / 1.5 else 0.0
+            val envelope = sin(PI * (i - lead) / speech)
+            val voice = if (voiced) amplitude * envelope * (sin(2 * PI * 220 * t) + 0.5 * sin(2 * PI * 440 * t)) / 1.5 else 0.0
             ((voice + 0.002 * (noise.nextDouble() - 0.5)) * 32767).toInt().coerceIn(-32768, 32767).toShort()
         }
     }
@@ -68,6 +71,9 @@ class WavTakeAnalyzerTest {
         analysis.quality shouldBe RecordingQuality.OPTIMAL
         analysis.clipped shouldBe false
         analysis.sha256Hex.length shouldBe 64
+        val prosody = assertNotNull(analysis.prosody)
+        assertTrue(prosody.speechMs > 0)
+        assertTrue(assertNotNull(prosody.medianPitchHz) in 210.0..230.0)
         SystemFileSystem.source(path).buffered().use { WavParser.parse(it) }.getOrNull() shouldNotBe null
     }
 
@@ -81,7 +87,12 @@ class WavTakeAnalyzerTest {
     @Test
     fun labelsSilenceAndClipping() = runTest {
         val analyzer = WavTakeAnalyzer(StandardTestDispatcher(testScheduler))
-        analyzer.analyze(interruptedFile(ShortArray(rate)).toString())?.quality shouldBe RecordingQuality.SILENT
+        val silent = assertNotNull(analyzer.analyze(interruptedFile(ShortArray(rate)).toString()))
+        silent.quality shouldBe RecordingQuality.SILENT
+        val prosody = assertNotNull(silent.prosody)
+        prosody.speechMs shouldBe 0L
+        prosody.medianPitchHz shouldBe null
+        prosody.pitchRangeSemitones shouldBe null
         val loud = analyzer.analyze(interruptedFile(take(speechMs = 1000, amplitude = 1.4)).toString())
         loud?.clipped shouldBe true
         loud?.quality shouldBe RecordingQuality.CLIPPED

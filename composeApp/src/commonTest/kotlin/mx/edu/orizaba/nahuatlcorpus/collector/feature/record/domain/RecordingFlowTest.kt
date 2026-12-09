@@ -5,7 +5,9 @@ import io.kotest.matchers.shouldBe
 import io.kotest.matchers.types.shouldBeInstanceOf
 import mx.edu.orizaba.nahuatlcorpus.shared.domain.ContributionKind
 import mx.edu.orizaba.nahuatlcorpus.shared.domain.TranslationState
+import mx.edu.orizaba.nahuatlcorpus.shared.dsp.Prosody
 import mx.edu.orizaba.nahuatlcorpus.shared.dsp.RecordingQuality
+import mx.edu.orizaba.nahuatlcorpus.shared.dsp.TakeVariation
 import kotlin.test.Test
 
 class RecordingFlowTest {
@@ -133,4 +135,29 @@ class RecordingFlowTest {
         RecordingFlow.recover(d) shouldBe d
         RecordingFlow.needsAnalysis(d) shouldBe emptyList()
     }
+    @Test
+    fun similarTakesWarnWithoutBlockingAndUseCurrentFirstTake() {
+        val first = Prosody(900, 150.0, 1.0, 60)
+        val baseline = readyForTakes()
+            .on(FlowEvent.RecordingStarted("one.wav", 500))
+            .on(FlowEvent.RecordingFinished(analysis("one").copy(prosody = first)))
+            .on(FlowEvent.TakeConfirmed)
+        val second = baseline.on(FlowEvent.RecordingStarted("two.wav", 500))
+        val similar = second.on(FlowEvent.RecordingFinished(analysis("two").copy(prosody = first)))
+        similar.reviewVariation() shouldBe TakeVariation.TOO_SIMILAR
+
+        val replacement = similar.takes.getValue(1).copy(analysis = analysis("new-one").copy(prosody = first.copy(speechMs = 500)))
+        similar.copy(takes = similar.takes + (1 to replacement)).reviewVariation() shouldBe TakeVariation.DISTINCT
+        second.on(FlowEvent.RecordingFinished(analysis("no-prosody"))).reviewVariation() shouldBe TakeVariation.UNKNOWN
+
+        val third = similar.on(FlowEvent.TakeConfirmed).on(FlowEvent.RecordingStarted("three.wav", 500))
+        val expressive = third.on(FlowEvent.RecordingFinished(analysis("three").copy(prosody = first.copy(medianPitchHz = 205.0))))
+        expressive.reviewVariation() shouldBe TakeVariation.DISTINCT
+        val unvoiced = first.copy(medianPitchHz = null, pitchRangeSemitones = null)
+        third.on(FlowEvent.RecordingFinished(analysis("three").copy(prosody = unvoiced))).reviewVariation() shouldBe TakeVariation.UNKNOWN
+        val flat = third.on(FlowEvent.RecordingFinished(analysis("three").copy(prosody = first)))
+        flat.reviewVariation() shouldBe TakeVariation.TOO_SIMILAR
+        flat.on(FlowEvent.TakeConfirmed).step shouldBe FlowStep.Complete
+    }
+
 }

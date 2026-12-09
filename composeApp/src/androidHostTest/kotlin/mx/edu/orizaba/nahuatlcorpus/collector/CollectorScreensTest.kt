@@ -14,6 +14,7 @@ import mx.edu.orizaba.nahuatlcorpus.collector.feature.record.RecordIntent
 import mx.edu.orizaba.nahuatlcorpus.collector.feature.record.RecordScreen
 import mx.edu.orizaba.nahuatlcorpus.collector.feature.record.RecordState
 import mx.edu.orizaba.nahuatlcorpus.collector.feature.record.domain.*
+import mx.edu.orizaba.nahuatlcorpus.shared.dsp.Prosody
 import mx.edu.orizaba.nahuatlcorpus.shared.dsp.RecordingQuality
 import org.junit.Rule
 import org.junit.Test
@@ -82,6 +83,57 @@ class CollectorScreensTest {
             state.value = state.value.copy(draft = draft.copy(metadata = DraftMetadata(nahuatlText = "  "), takes = emptyMap()))
         }
         compose.onNodeWithText("Tienes un borrador sin texto con 0 de 3 tomas confirmadas.").assertExists()
+    }
+
+    @Test
+    fun eachTakeDisplaysItsOwnStyleAndInstruction() {
+        val state = mutableStateOf(RecordState(initialLoading = false))
+        compose.setContent { TepetlTheme { RecordScreen(state.value) {} } }
+        val labels = listOf("Ritmo normal", "Más despacio", "Otra entonación")
+        val instructions = listOf("Dila a tu ritmo y con tu entonación de siempre.",
+            "Ahora dila más despacio que en la toma 1.",
+            "Ahora cambia la entonación: como pregunta, con emoción o con otro tono.")
+        for (phase in listOf(TakePhase.READY, TakePhase.RECORDING)) {
+            for (index in labels.indices) {
+                compose.runOnIdle {
+                    state.value = state.value.copy(
+                        draft = RecordingDraft("draft", step = FlowStep.Take(index + 1, phase)),
+                        elapsedMs = 550,
+                    )
+                }
+                compose.onNodeWithText(labels[index]).assertExists()
+                compose.onNodeWithText(instructions[index]).assertExists()
+            }
+        }
+    }
+
+    @Test
+    fun similarTakesShowTheirWarningAndCanStillBeConfirmed() {
+        val state = mutableStateOf(RecordState(initialLoading = false))
+        compose.setContent { TepetlTheme { RecordScreen(state.value) {} } }
+        val prosody = Prosody(1200, 150.0, 1.0, 80)
+        val first = DraftTake(1, "one.wav", TakeState.CONFIRMED, 500,
+            TakeAnalysis("one", 1800, -6.0, false, RecordingQuality.OPTIMAL, prosody))
+        val cases = listOf(
+            "Más despacio" to "Suena casi igual de rápida que la toma 1. Para entrenar el modelo, intenta decirla más despacio.",
+            "Otra entonación" to "Suena con la misma entonación que la toma 1. Prueba como pregunta, con emoción o con otro tono.",
+        )
+        for ((index, case) in cases.withIndex()) {
+            val number = index + 2
+            val reviewing = first.copy(number = number, state = TakeState.UNREVIEWED,
+                analysis = first.analysis?.copy(sha256Hex = "take-$number"))
+            val draft = RecordingDraft("draft", step = FlowStep.Take(number, TakePhase.REVIEWING),
+                takes = mapOf(1 to first, number to reviewing))
+            compose.runOnIdle { state.value = state.value.copy(draft = draft) }
+            compose.onNodeWithText(case.first).assertExists()
+            compose.onNodeWithText(case.second).performScrollTo().assertExists()
+            compose.onNodeWithText("Confirmar audio").performScrollTo().assertIsEnabled()
+            compose.runOnIdle {
+                val unknown = reviewing.copy(analysis = reviewing.analysis?.copy(prosody = null))
+                state.value = state.value.copy(draft = draft.copy(takes = draft.takes + (number to unknown)))
+            }
+            compose.onNodeWithText(case.second).assertDoesNotExist()
+        }
     }
 
 }

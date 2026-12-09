@@ -13,6 +13,7 @@ import mx.edu.orizaba.nahuatlcorpus.collector.feature.record.domain.TakePhase
 import mx.edu.orizaba.nahuatlcorpus.collector.feature.record.domain.TakeState
 import mx.edu.orizaba.nahuatlcorpus.shared.domain.ContributionKind
 import mx.edu.orizaba.nahuatlcorpus.shared.domain.TranslationState
+import mx.edu.orizaba.nahuatlcorpus.shared.dsp.Prosody
 import mx.edu.orizaba.nahuatlcorpus.shared.dsp.RecordingQuality
 
 /**
@@ -20,7 +21,7 @@ import mx.edu.orizaba.nahuatlcorpus.shared.dsp.RecordingQuality
  * domain model can change freely; bump [SCHEMA_VERSION] and add a migration when the format changes.
  */
 object DraftCodec {
-    const val SCHEMA_VERSION: Int = 1
+    const val SCHEMA_VERSION: Int = 2
 
     private val json = Json { ignoreUnknownKeys = true; encodeDefaults = true }
 
@@ -28,7 +29,7 @@ object DraftCodec {
 
     /** Returns null for unreadable snapshots (corrupt or from a newer app version). */
     fun decode(text: String, schemaVersion: Int): RecordingDraft? {
-        if (schemaVersion != SCHEMA_VERSION) return null
+        if (schemaVersion !in 1..SCHEMA_VERSION) return null
         return try {
             json.decodeFromString(Snapshot.serializer(), text).toDomain()
         } catch (_: SerializationException) {
@@ -84,6 +85,15 @@ object DraftCodec {
         val peakDbfs: Double,
         val clipped: Boolean,
         val quality: RecordingQuality,
+        val prosody: ProsodySnapshot? = null,
+    )
+
+    @Serializable
+    private data class ProsodySnapshot(
+        val speechMs: Long,
+        val medianPitchHz: Double?,
+        val pitchRangeSemitones: Double?,
+        val voicedFrames: Int,
     )
 
     private fun RecordingDraft.toSnapshot() = Snapshot(
@@ -100,7 +110,9 @@ object DraftCodec {
         },
         takes = takes.values.sortedBy { it.number }.map { t ->
             Take(t.number, t.filePath, t.state, t.roomToneMs, t.analysis?.let {
-                Analysis(it.sha256Hex, it.durationMs, it.peakDbfs, it.clipped, it.quality)
+                Analysis(it.sha256Hex, it.durationMs, it.peakDbfs, it.clipped, it.quality, it.prosody?.let { p ->
+                    ProsodySnapshot(p.speechMs, p.medianPitchHz, p.pitchRangeSemitones, p.voicedFrames)
+                })
             })
         },
         updatedAt = updatedAtEpochMs,
@@ -120,7 +132,9 @@ object DraftCodec {
         },
         takes = takes.associate { t ->
             t.number to DraftTake(t.number, t.filePath, t.state, t.roomToneMs, t.analysis?.let {
-                TakeAnalysis(it.sha256, it.durationMs, it.peakDbfs, it.clipped, it.quality)
+                TakeAnalysis(it.sha256, it.durationMs, it.peakDbfs, it.clipped, it.quality, it.prosody?.let { p ->
+                    Prosody(p.speechMs, p.medianPitchHz, p.pitchRangeSemitones, p.voicedFrames)
+                })
             })
         },
         updatedAtEpochMs = updatedAt,

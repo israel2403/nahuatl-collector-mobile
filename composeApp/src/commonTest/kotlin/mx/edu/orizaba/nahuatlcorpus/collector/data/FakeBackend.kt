@@ -137,6 +137,15 @@ class FakeBackend(var now: Instant = Instant.parse("2026-12-08T12:00:00Z")) {
             parts.size == 5 && request.method == HttpMethod.Put -> {
                 val found = contributions[parts[1]] ?: return error(404, "RESOURCE_NOT_FOUND")
                 val number = parts[3].toInt()
+                val expectedStyle = when (number) {
+                    1 -> "NORMAL"
+                    2 -> "SLOWER"
+                    3 -> "EXPRESSIVE"
+                    else -> return error(400, "INVALID_VALUE")
+                }
+                if (request.url.parameters.getAll("style") != listOf(expectedStyle)) {
+                    return error(400, "INVALID_VALUE")
+                }
                 val expected = Sha256.parseContentDigest(request.headers["Content-Digest"]).getOrNull()
                     ?: return error(400, "INVALID_VALUE")
                 val actual = Sha256.compute(Buffer().apply { write(body) }).getOrNull()

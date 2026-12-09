@@ -29,6 +29,8 @@ import mx.edu.orizaba.nahuatlcorpus.shared.api.toResource
 import mx.edu.orizaba.nahuatlcorpus.shared.domain.ContributionId
 import mx.edu.orizaba.nahuatlcorpus.shared.domain.ContributionStatus
 import mx.edu.orizaba.nahuatlcorpus.shared.domain.Sha256
+import mx.edu.orizaba.nahuatlcorpus.shared.domain.TakeNumber
+import mx.edu.orizaba.nahuatlcorpus.shared.domain.TakeStyle
 import mx.edu.orizaba.nahuatlcorpus.shared.jsonapi.ApiFailure
 import mx.edu.orizaba.nahuatlcorpus.shared.jsonapi.ErrorCode
 import mx.edu.orizaba.nahuatlcorpus.shared.jsonapi.JsonApiDocument
@@ -96,9 +98,11 @@ class ContributionUploader(
                 val path = Path(take.filePath)
                 val size = withContext(io) { SystemFileSystem.metadataOrNull(path)?.size?.takeIf { it > 0 } }
                     ?: return UploadResult.Rejected(ErrorCode.INVALID_VALUE)
+                val number = TakeNumber.of(take.number).getOrNull() ?: return UploadResult.Rejected(ErrorCode.INVALID_VALUE)
+                val style = TakeStyle.forTake(number)
                 val request = ApiRequest(
                     method = HttpMethod.Put,
-                    path = "$CONTRIBUTIONS/${id.value}/takes/${take.number}/audio",
+                    path = "$CONTRIBUTIONS/${id.value}/takes/${take.number}/audio?style=${style.name}",
                     body = { WavFileContent(path, size, io) },
                     headers = mapOf("Content-Digest" to digest.toContentDigest()),
                 )

@@ -16,6 +16,7 @@ import mx.edu.orizaba.nahuatlcorpus.shared.audio.WavWriter
 import mx.edu.orizaba.nahuatlcorpus.shared.domain.Sha256
 import mx.edu.orizaba.nahuatlcorpus.shared.dsp.AudioMetrics
 import mx.edu.orizaba.nahuatlcorpus.shared.dsp.Pcm16
+import mx.edu.orizaba.nahuatlcorpus.shared.dsp.Prosody
 import mx.edu.orizaba.nahuatlcorpus.shared.dsp.RecordingQuality
 import mx.edu.orizaba.nahuatlcorpus.shared.jsonapi.getOrNull
 
@@ -33,13 +34,16 @@ class WavTakeAnalyzer(private val io: CoroutineDispatcher = Dispatchers.IO) : Ta
             val pcm = readPcm(path, info)
             val hash = SystemFileSystem.source(path).buffered().use { Sha256.compute(it) }.getOrNull()
                 ?: return@withContext null
-            val metrics = AudioMetrics.of(Pcm16.toFloat(pcm), info.format.sampleRate)
+            val samples = Pcm16.toFloat(pcm)
+            val sampleRate = info.format.sampleRate
+            val metrics = AudioMetrics.of(samples, sampleRate)
             TakeAnalysis(
                 sha256Hex = hash.toHex(),
                 durationMs = info.durationMs,
                 peakDbfs = metrics.peakDbfs,
                 clipped = metrics.clippedRatio > CLIPPED_RATIO,
                 quality = RecordingQuality.of(metrics),
+                prosody = Prosody.of(samples, sampleRate),
             )
         } catch (_: IOException) {
             null
