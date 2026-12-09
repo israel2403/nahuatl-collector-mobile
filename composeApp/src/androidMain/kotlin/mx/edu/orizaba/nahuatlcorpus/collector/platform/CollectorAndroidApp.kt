@@ -1,6 +1,9 @@
 package mx.edu.orizaba.nahuatlcorpus.collector.platform
 
 import android.Manifest
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
 import android.content.Context
 import android.content.pm.PackageManager
 import android.media.MediaPlayer
@@ -48,6 +51,7 @@ fun CollectorAndroidApp(onExit: () -> Unit) {
             if (owner.requestPermission === request) owner.requestPermission = null
         }
     }
+    val audioScope = owner.audioScope
     val platform = remember(context, owner) {
         module {
             single { createCollectorDatabase(context) } onClose { it?.close() }
@@ -56,6 +60,10 @@ fun CollectorAndroidApp(onExit: () -> Unit) {
             single<DraftAudioPaths> { get<AndroidDemoFiles>() }
             single<DemoAudioFiles> { get<AndroidDemoFiles>() }
             single<DemoAudioOutput> { AndroidDemoAudioOutput() } onClose { it?.stop() }
+            // Real audio; login, catalog and upload still come from the demo module.
+            single<AudioRecorder> { AndroidAudioRecorder(context, audioScope) }
+            single<TakeAnalyzer> { WavTakeAnalyzer() }
+            single<AudioPlayer> { AndroidAudioPlayer(audioScope) } onClose { it?.stop() }
             single<MicrophonePermission> {
                 MicrophonePermission {
                     context.checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED ||
@@ -70,6 +78,9 @@ fun CollectorAndroidApp(onExit: () -> Unit) {
 }
 
 private class CollectorContainer : ViewModel() {
+    /** Outlives screens and configuration changes, so a recording is not cut by a rotation. */
+    val audioScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+
     private var application: KoinApplication? = null
     var requestPermission: (() -> Unit)? = null
     var pendingPermission: CompletableDeferred<Boolean>? = null
@@ -93,6 +104,7 @@ private class CollectorContainer : ViewModel() {
     override fun onCleared() {
         pendingPermission?.cancel()
         application?.close()
+        audioScope.cancel()
     }
 }
 

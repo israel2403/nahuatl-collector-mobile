@@ -57,7 +57,8 @@ internal fun collectorModules(platform: Module): List<Module> {
         CatalogItem("sierra-pue", stringResource(Res.string.puebla)),
         CatalogItem("otra", stringResource(Res.string.other_variant)),
     )
-    return listOf(appModule, platform, demoModule(name, categories, variants))
+    // Platform last: its real implementations override the demo ones they replace.
+    return listOf(appModule, demoModule(name, categories, variants), platform)
 }
 
 @Composable
