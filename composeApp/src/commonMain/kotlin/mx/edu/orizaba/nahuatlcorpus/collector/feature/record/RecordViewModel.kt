@@ -14,7 +14,6 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
-import mx.edu.orizaba.nahuatlcorpus.collector.data.auth.AuthRepository
 import mx.edu.orizaba.nahuatlcorpus.collector.data.auth.Session
 import mx.edu.orizaba.nahuatlcorpus.collector.data.catalog.CatalogItem
 import mx.edu.orizaba.nahuatlcorpus.collector.data.catalog.CatalogRepository
@@ -45,7 +44,7 @@ import mx.edu.orizaba.nahuatlcorpus.shared.domain.TranslationState
 import mx.edu.orizaba.nahuatlcorpus.shared.jsonapi.Outcome
 import mx.edu.orizaba.nahuatlcorpus.shared.jsonapi.getOrNull
 
-enum class RecordDialog { RESUME, DISCARD_DRAFT, DELETE_TAKE, SIGN_OUT }
+enum class RecordDialog { RESUME, DISCARD_DRAFT, DELETE_TAKE }
 enum class RecordProblem { STORAGE, PERMISSION, RECORDING, ANALYSIS, PLAYBACK, NO_SPEECH }
 enum class MetadataField { NAHUATL, SPANISH, KNOWN_WORD, WORD_MEANING, CATEGORY, VARIANT, NOTES }
 
@@ -71,7 +70,6 @@ data class RecordState(
     val submission: SubmissionState = SubmissionState.QUEUED,
     val submissionProblem: String? = null,
     val publicCode: String? = null,
-    val hasPendingSubmissions: Boolean = false,
 )
 
 sealed interface RecordIntent {
@@ -99,15 +97,16 @@ sealed interface RecordIntent {
     data object Back : RecordIntent
     data object RetryCatalog : RecordIntent
     data object RetryDraft : RecordIntent
-    data object RequestSignOut : RecordIntent
-    data object SignOut : RecordIntent
+    data object Finish : RecordIntent
 }
 
-sealed interface RecordEffect { data object HideKeyboard : RecordEffect }
+sealed interface RecordEffect {
+    data object HideKeyboard : RecordEffect
+    data object Exit : RecordEffect
+}
 
 class RecordViewModel(
     session: Session,
-    private val auth: AuthRepository,
     private val drafts: DraftRepository,
     private val catalog: CatalogRepository,
     private val recorder: AudioRecorder,
@@ -167,7 +166,6 @@ class RecordViewModel(
                         submission = submitted?.state ?: SubmissionState.QUEUED,
                         publicCode = submitted?.publicCode,
                         submissionProblem = submitted?.problem,
-                        hasPendingSubmissions = values.any { it.state != SubmissionState.SUBMITTED },
                     )
                 }
             }
@@ -270,8 +268,8 @@ class RecordViewModel(
                 current.dialog != null -> handle(RecordIntent.DismissDialog)
                 current.silencePrompt != null -> handle(RecordIntent.KeepRecording)
                 recording(current) -> finish()
-                current.saved != null -> newDraft()
-                current.draft?.step == FlowStep.ChoosingKind -> dialog(RecordDialog.SIGN_OUT)
+                current.saved != null || current.draft?.step == FlowStep.ChoosingKind ->
+                    messages.trySend(RecordEffect.Exit)
                 else -> leaveMetadata {
                     stopPlayback()
                     apply(if (current.draft?.step is FlowStep.Overview) FlowEvent.CloseTakes else FlowEvent.Back)
@@ -279,12 +277,7 @@ class RecordViewModel(
             }
             RecordIntent.RetryCatalog -> loadCatalog()
             RecordIntent.RetryDraft -> restore()
-            RecordIntent.RequestSignOut -> dialog(RecordDialog.SIGN_OUT)
-            RecordIntent.SignOut -> leaveMetadata {
-                finish()
-                stopPlayback()
-                auth.logout()
-            }
+            RecordIntent.Finish -> if (current.saved != null) messages.trySend(RecordEffect.Exit) else Unit
         }
     }
 

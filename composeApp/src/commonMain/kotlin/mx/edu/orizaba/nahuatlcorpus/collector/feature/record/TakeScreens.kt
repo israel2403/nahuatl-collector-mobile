@@ -21,16 +21,13 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import mx.edu.orizaba.nahuatlcorpus.collector.core.components.*
 import mx.edu.orizaba.nahuatlcorpus.collector.core.theme.TepetlColors
-import mx.edu.orizaba.nahuatlcorpus.collector.data.upload.SubmissionState
 import mx.edu.orizaba.nahuatlcorpus.collector.feature.record.domain.*
 import mx.edu.orizaba.nahuatlcorpus.collector.generated.resources.*
 import mx.edu.orizaba.nahuatlcorpus.shared.domain.REQUIRED_TAKES
 import mx.edu.orizaba.nahuatlcorpus.shared.domain.TakeStyle
 import mx.edu.orizaba.nahuatlcorpus.shared.dsp.RecordingQuality
 import mx.edu.orizaba.nahuatlcorpus.shared.dsp.TakeVariation
-import mx.edu.orizaba.nahuatlcorpus.shared.jsonapi.ErrorCode
 import org.jetbrains.compose.resources.DrawableResource
-import org.jetbrains.compose.resources.StringResource
 import org.jetbrains.compose.resources.stringResource
 
 private const val LIMIT_MS = 30_000L
@@ -198,26 +195,7 @@ internal fun ReviewScreen(state: RecordState, draft: RecordingDraft, step: FlowS
 @Composable
 internal fun SavedScreen(state: RecordState, onIntent: (RecordIntent) -> Unit) {
     val saved = state.saved ?: return
-    val status = when (state.submission) {
-        SubmissionState.QUEUED -> SavedStatus(
-            Res.string.saved, Res.string.saved_hint, Res.string.queued, Res.drawable.ms_save,
-            TepetlColors.tertiaryFixed, TepetlColors.onTertiaryFixedVariant,
-        )
-        SubmissionState.UPLOADING -> SavedStatus(
-            Res.string.sending_title, Res.string.sending_hint, Res.string.uploading, Res.drawable.ms_schedule,
-            TepetlColors.surfaceContainer, TepetlColors.primary,
-        )
-        SubmissionState.SUBMITTED -> SavedStatus(
-            Res.string.sent_title, Res.string.sent_hint, Res.string.submitted, Res.drawable.ms_check_circle_fill,
-            TepetlColors.secondaryContainer, TepetlColors.primary,
-        )
-        SubmissionState.NEEDS_ATTENTION -> SavedStatus(
-            Res.string.send_failed_title,
-            if (state.submissionProblem == ErrorCode.DUPLICATE_EXPRESSION.name) Res.string.send_duplicate else Res.string.send_rejected,
-            Res.string.upload_failed, Res.drawable.ms_tips_and_updates,
-            TepetlColors.errorContainer, TepetlColors.onErrorContainer,
-        )
-    }
+    val status = submissionPresentation(state.submission, state.submissionProblem)
     Column(Modifier.fillMaxWidth().padding(horizontal = 8.dp), horizontalAlignment = Alignment.CenterHorizontally) {
         Box(Modifier.size(96.dp).background(status.fill.copy(alpha = .6f), CircleShape),
             contentAlignment = Alignment.Center) {
@@ -270,16 +248,10 @@ internal fun SavedScreen(state: RecordState, onIntent: (RecordIntent) -> Unit) {
         }
     }
     Action(stringResource(Res.string.another), { onIntent(RecordIntent.Another) }, symbol = Res.drawable.ms_mic)
+    TextButton(onClick = { onIntent(RecordIntent.Finish) }, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) {
+        Text(stringResource(Res.string.finish_recording_flow))
+    }
 }
-
-private data class SavedStatus(
-    val title: StringResource,
-    val message: StringResource,
-    val label: StringResource,
-    val icon: DrawableResource,
-    val fill: Color,
-    val ink: Color,
-)
 
 @Composable
 internal fun SilenceDialog(prompt: SilencePrompt, onKeepRecording: () -> Unit) {
@@ -364,14 +336,7 @@ internal fun RecordModal(dialog: RecordDialog, state: RecordState, onIntent: (Re
             acceptIntent = RecordIntent.DeleteTake
             cancelIntent = RecordIntent.DismissDialog
         }
-        RecordDialog.SIGN_OUT -> {
-            title = stringResource(Res.string.sign_out)
-            text = stringResource(if (state.hasPendingSubmissions) Res.string.pending_logout else Res.string.sign_out_hint)
-            accept = stringResource(Res.string.sign_out)
-            cancel = stringResource(Res.string.cancel)
-            acceptIntent = RecordIntent.SignOut
-            cancelIntent = RecordIntent.DismissDialog
-        }
+
     }
     Dialog(onDismissRequest = { onIntent(RecordIntent.DismissDialog) },
         properties = DialogProperties(usePlatformDefaultWidth = false)) {

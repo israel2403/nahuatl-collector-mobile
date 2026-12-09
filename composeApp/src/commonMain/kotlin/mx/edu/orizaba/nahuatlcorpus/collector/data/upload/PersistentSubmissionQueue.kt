@@ -2,6 +2,7 @@ package mx.edu.orizaba.nahuatlcorpus.collector.data.upload
 
 import kotlin.time.Instant
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -13,6 +14,7 @@ import mx.edu.orizaba.nahuatlcorpus.collector.feature.record.domain.RecordingDra
 /** Runs [PersistentSubmissionQueue.process] in the background (Android: WorkManager), retrying with backoff. */
 interface UploadScheduler {
     fun schedule(contributionId: String)
+    fun scheduleNow(contributionId: String) = schedule(contributionId)
 }
 
 /** Owns the audio of queued contributions, outside the draft folder that new drafts clean up. */
@@ -63,8 +65,24 @@ class PersistentSubmissionQueue(
     }
 
     override fun submissions(accountId: String): Flow<List<Submission>> = dao.observe(accountId).map { rows ->
-        rows.map { Submission(it.contributionId, it.nahuatlText, state(it.state), it.publicCode, it.problem) }
+        rows.map { it.toSubmission() }
     }
+
+    override suspend fun retryNow(accountId: String) {
+        if (signedInAccount() != accountId) return
+        val ids = lock.withLock {
+            dao.observe(accountId).first().filter { it.toSubmission().canRetry }.map { row ->
+                if (state(row.state) == SubmissionState.NEEDS_ATTENTION) {
+                    dao.update(row.contributionId, SubmissionState.QUEUED.name, row.publicCode, null)
+                }
+                row.contributionId
+            }
+        }
+        ids.forEach(scheduler::scheduleNow)
+    }
+
+    private fun SubmissionEntity.toSubmission() =
+        Submission(contributionId, nahuatlText, state(state), publicCode, problem, createdAt)
 
     /** Schedules every unfinished contribution of [accountId]; called when its owner signs in or opens the app. */
     suspend fun resume(accountId: String) {

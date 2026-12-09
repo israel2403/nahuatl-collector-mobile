@@ -1,0 +1,194 @@
+package mx.edu.orizaba.nahuatlcorpus.collector
+
+import androidx.activity.compose.BackHandler
+import androidx.activity.compose.LocalOnBackPressedDispatcherOwner
+import androidx.compose.foundation.layout.Row
+import androidx.compose.material3.Icon
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.*
+import androidx.compose.ui.test.junit4.v2.createComposeRule
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.emptyFlow
+import mx.edu.orizaba.nahuatlcorpus.collector.core.components.MainTab
+import mx.edu.orizaba.nahuatlcorpus.collector.core.demo.DemoCatalogRepository
+import mx.edu.orizaba.nahuatlcorpus.collector.core.di.appModule
+import mx.edu.orizaba.nahuatlcorpus.collector.core.theme.TepetlTheme
+import mx.edu.orizaba.nahuatlcorpus.collector.data.auth.AuthRepository
+import mx.edu.orizaba.nahuatlcorpus.collector.data.auth.Session
+import mx.edu.orizaba.nahuatlcorpus.collector.data.catalog.CatalogRepository
+import mx.edu.orizaba.nahuatlcorpus.collector.data.draft.*
+import mx.edu.orizaba.nahuatlcorpus.collector.data.upload.*
+import mx.edu.orizaba.nahuatlcorpus.collector.feature.profile.AppVersion
+import mx.edu.orizaba.nahuatlcorpus.collector.feature.record.domain.*
+import mx.edu.orizaba.nahuatlcorpus.collector.platform.*
+import mx.edu.orizaba.nahuatlcorpus.shared.dsp.RecordingQuality
+import mx.edu.orizaba.nahuatlcorpus.shared.jsonapi.Outcome
+import org.jetbrains.compose.resources.vectorResource
+import org.junit.After
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.koin.core.KoinApplication
+import org.koin.dsl.koinApplication
+import org.koin.dsl.module
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+import kotlin.test.assertTrue
+
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [35], qualifiers = "es-rMX")
+class BottomNavigationTest {
+    @get:Rule
+    val compose = createComposeRule()
+
+    private val tabRole = SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Tab)
+    private var container: KoinApplication? = null
+    private var dispatchBack: (() -> Unit)? = null
+
+    @After
+    fun close() { container?.close() }
+
+    @Test
+    fun loginShowsTabsInOrderAndBackRestoresInicio() {
+        mount(signedIn = false)
+        compose.onNodeWithContentDescription("Correo electrónico").performTextInput("ana@example.invalid")
+        compose.onNodeWithContentDescription("Contraseña").performTextInput("correcta")
+        compose.onAllNodesWithText("Iniciar sesión").filter(hasClickAction())[0].performScrollTo().performClick()
+
+        val titles = listOf("Inicio", "Registros", "Sincronizar", "Perfil")
+        compose.onAllNodes(tabRole).assertCountEquals(4)
+        titles.forEachIndexed { i, name -> compose.onAllNodes(tabRole)[i].assertTextEquals(name) }
+        tab("Inicio").assertIsSelected()
+        compose.onNodeWithText("Bienvenido, Ana").assertExists()
+        for (name in titles.drop(1)) {
+            tab(name).performClick().assertIsSelected()
+            compose.onNode(hasText(name) and SemanticsMatcher.keyIsDefined(SemanticsProperties.Heading)).assertExists()
+        }
+        tab("Registros").performClick()
+        compose.onNodeWithText("Con problema").performClick().assertIsSelected()
+        compose.runOnIdle { requireNotNull(dispatchBack).invoke() }
+        tab("Inicio").assertIsSelected()
+        tab("Registros").performClick()
+        compose.onNodeWithText("Con problema").assertIsSelected()
+    }
+
+    @Test
+    fun opensFullScreenRecordingAndBackReturnsToInicio() {
+        mount()
+        compose.onNodeWithText("Registrar audio").performScrollTo().performClick()
+        compose.onNodeWithText("¿Qué deseas grabar?").assertExists()
+        compose.onAllNodes(tabRole).assertCountEquals(0)
+        compose.onNodeWithText("Continuar", substring = false).performScrollTo().performClick()
+        compose.onNodeWithText("Metadatos de audio").assertExists()
+        compose.runOnIdle { requireNotNull(dispatchBack).invoke() }
+        compose.onNodeWithText("¿Qué deseas grabar?").assertExists()
+        compose.onAllNodes(tabRole).assertCountEquals(0)
+        compose.runOnIdle { requireNotNull(dispatchBack).invoke() }
+        tab("Inicio").assertIsSelected()
+    }
+
+    @Test
+    fun finishingSavedRecordingReturnsToInicio() {
+        val takes = (1..3).associateWith {
+            DraftTake(it, "take-$it.wav", TakeState.CONFIRMED, 500,
+                TakeAnalysis("hash-$it", 1600, -6.0, false, RecordingQuality.OPTIMAL))
+        }
+        mount(RecordingDraft("draft", step = FlowStep.Complete, takes = takes))
+        compose.onNodeWithText("Registrar audio").performScrollTo().performClick()
+        compose.onNodeWithText("Continuar", substring = false).performClick()
+        compose.onNodeWithText("Guardar registro").performScrollTo().performClick()
+        compose.onNodeWithText("Volver a Inicio").performScrollTo().performClick()
+        tab("Inicio").assertIsSelected()
+    }
+
+    @Test
+    fun profileSignOutClearsTheTabShell() {
+        mount()
+        tab("Perfil").performClick()
+        compose.onNodeWithText("Cerrar sesión").performClick()
+        compose.onNodeWithText("Podrás continuar tu borrador al volver a iniciar sesión.").assertExists()
+        compose.onAllNodesWithText("Cerrar sesión").filter(hasClickAction()).onLast().performClick()
+        compose.onAllNodes(tabRole).assertCountEquals(0)
+        compose.onNodeWithText("Correo electrónico").assertExists()
+    }
+
+    @Test
+    fun prototypeVectorsLoadWithPaths() {
+        compose.setContent {
+            TepetlTheme {
+                Row {
+                    for (tab in MainTab.entries) {
+                        val vector = vectorResource(tab.icon)
+                        assertTrue(vector.root.size > 0)
+                        Icon(vector, contentDescription = tab.name)
+                    }
+                }
+            }
+        }
+        MainTab.entries.forEach { compose.onNodeWithContentDescription(it.name).assertExists() }
+    }
+
+    private fun tab(name: String) = compose.onNode(tabRole and hasText(name))
+
+    private fun mount(draft: RecordingDraft? = null, signedIn: Boolean = true) {
+        val account = Session("account", "Ana García", "ana@example.invalid", setOf(mx.edu.orizaba.nahuatlcorpus.shared.domain.Role.CONTRIBUTOR))
+        val auth = object : AuthRepository {
+            override val session = MutableStateFlow<Session?>(account.takeIf { signedIn })
+            override suspend fun login(email: String, password: String): Outcome<Session, Nothing> {
+                session.value = account
+                return Outcome.Success(account)
+            }
+            override suspend fun logout() { session.value = null }
+        }
+        val store = object : DraftStore {
+            private var stored = draft
+            override suspend fun load(accountId: String) = stored
+            override suspend fun save(accountId: String, draft: RecordingDraft) { stored = draft }
+            override suspend fun delete(accountId: String) { stored = null }
+        }
+        val files = object : DraftFiles {
+            override suspend fun delete(paths: Set<String>) = Unit
+            override suspend fun deleteAllExcept(accountId: String, keep: Set<String>) = Unit
+        }
+        val queue = object : SubmissionQueue {
+            override fun submissions(accountId: String) = MutableStateFlow<List<Submission>>(emptyList())
+            override suspend fun enqueue(accountId: String, draft: RecordingDraft) = Unit
+            override suspend fun retryNow(accountId: String) = Unit
+        }
+        val platform = module {
+            single<DraftStore> { store }
+            single<DraftFiles> { files }
+            single<AuthRepository> { auth }
+            single<CatalogRepository> { DemoCatalogRepository(emptyList(), emptyList()) }
+            single<AudioRecorder> {
+                object : AudioRecorder {
+                    override val levels = emptyFlow<Float>()
+                    override val elapsedMs = MutableStateFlow(0L)
+                    override val autoStops = emptyFlow<StopReason>()
+                    override suspend fun start(filePath: String) = Outcome.Success(RecordingStarted(500))
+                    override suspend fun stop() = Outcome.Success(Unit)
+                }
+            }
+            single<AudioPlayer> {
+                object : AudioPlayer {
+                    override val positionMs = MutableStateFlow<Long?>(null)
+                    override suspend fun play(filePath: String) = Unit
+                    override fun stop() = Unit
+                }
+            }
+            single<TakeAnalyzer> { TakeAnalyzer { null } }
+            single<DraftAudioPaths> { DraftAudioPaths { _, _, _ -> "take.wav" } }
+            single<MicrophonePermission> { MicrophonePermission { true } }
+            single<SubmissionQueue> { queue }
+            single { AppVersion("0.1.0") }
+        }
+        val application = koinApplication { modules(appModule, platform) }
+        container = application
+        compose.setContent {
+            val owner = LocalOnBackPressedDispatcherOwner.current
+            androidx.compose.runtime.SideEffect { dispatchBack = { requireNotNull(owner).onBackPressedDispatcher.onBackPressed() } }
+            App(application, onExit = {}) { handler -> BackHandler(onBack = handler) }
+        }
+    }
+}

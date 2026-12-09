@@ -17,6 +17,11 @@ import mx.edu.orizaba.nahuatlcorpus.collector.data.draft.DraftStore
 import mx.edu.orizaba.nahuatlcorpus.collector.data.draft.RoomDraftStore
 import mx.edu.orizaba.nahuatlcorpus.collector.data.local.CollectorDatabase
 import mx.edu.orizaba.nahuatlcorpus.collector.data.upload.SubmissionQueue
+import mx.edu.orizaba.nahuatlcorpus.collector.feature.home.HomeViewModel
+import mx.edu.orizaba.nahuatlcorpus.collector.feature.records.RecordsViewModel
+import mx.edu.orizaba.nahuatlcorpus.collector.feature.sync.SyncViewModel
+import mx.edu.orizaba.nahuatlcorpus.collector.feature.profile.ProfileViewModel
+import mx.edu.orizaba.nahuatlcorpus.collector.feature.profile.AppVersion
 import mx.edu.orizaba.nahuatlcorpus.collector.feature.login.LoginViewModel
 import mx.edu.orizaba.nahuatlcorpus.collector.feature.record.RecordViewModel
 import mx.edu.orizaba.nahuatlcorpus.collector.platform.AudioPlayer
@@ -34,12 +39,17 @@ internal val appModule = module {
     single<DraftStore> { RoomDraftStore(get<CollectorDatabase>().draftDao()) }
     single { DraftRepository(get(), get(), { Uuid.random().toString() }, { Clock.System.now().toEpochMilliseconds() }) }
     viewModel { LoginViewModel(get()) }
+    viewModel { (session: Session) -> HomeViewModel(session, get()) }
+    viewModel { (accountId: String) -> RecordsViewModel(accountId, get(), get()) }
+    viewModel { (accountId: String) -> SyncViewModel(accountId, get()) }
+    viewModel { (session: Session) -> ProfileViewModel(session, get(), get(), get()) }
     viewModel { (session: Session) ->
-        RecordViewModel(session, get(), get(), get(), get(), get(), get(), get(), get(), get())
+        RecordViewModel(session, get(), get(), get(), get(), get(), get(), get(), get())
     }
 }
 
 internal fun demoModule(name: String, categories: List<CatalogItem>, variants: List<CatalogItem>) = module {
+    single { AppVersion() }
     single<CoroutineScope> { DemoScope() } onClose { (it as? DemoScope)?.close() }
     single<AuthRepository> { DemoAuthRepository(name) }
     single<CatalogRepository> { DemoCatalogRepository(categories, variants) }

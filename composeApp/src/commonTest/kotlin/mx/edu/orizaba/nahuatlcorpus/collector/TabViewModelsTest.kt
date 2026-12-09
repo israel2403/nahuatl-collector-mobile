@@ -1,0 +1,151 @@
+package mx.edu.orizaba.nahuatlcorpus.collector
+
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.ViewModelStore
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.TestScope
+import kotlinx.coroutines.test.resetMain
+import kotlinx.coroutines.test.runCurrent
+import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.test.setMain
+import mx.edu.orizaba.nahuatlcorpus.collector.data.auth.AuthRepository
+import mx.edu.orizaba.nahuatlcorpus.collector.data.auth.Session
+import mx.edu.orizaba.nahuatlcorpus.collector.data.upload.*
+import mx.edu.orizaba.nahuatlcorpus.collector.feature.home.HomeViewModel
+import mx.edu.orizaba.nahuatlcorpus.collector.feature.profile.*
+import mx.edu.orizaba.nahuatlcorpus.collector.feature.record.domain.RecordingDraft
+import mx.edu.orizaba.nahuatlcorpus.collector.feature.records.*
+import mx.edu.orizaba.nahuatlcorpus.collector.feature.sync.*
+import mx.edu.orizaba.nahuatlcorpus.shared.domain.Role
+import mx.edu.orizaba.nahuatlcorpus.shared.jsonapi.Outcome
+import kotlin.test.*
+
+@OptIn(ExperimentalCoroutinesApi::class)
+class TabViewModelsTest {
+    private val session = Session("owner", "  Ana  García  ", "ana@example.invalid", setOf(Role.CONTRIBUTOR))
+
+    @Test
+    fun groupsStatusesAndRoundsTheSentPercentage() {
+        assertEquals(SubmissionSummary(0, 0, 0, 0), SubmissionSummary.of(emptyList()))
+        assertEquals(SubmissionSummary(2, 1, 2, 40), SubmissionSummary.of(listOf(
+            item("1", SubmissionState.QUEUED), item("2", SubmissionState.UPLOADING),
+            item("3", SubmissionState.NEEDS_ATTENTION), item("4", SubmissionState.SUBMITTED), item("5", SubmissionState.SUBMITTED),
+        )))
+        assertEquals(67, SubmissionSummary.of(listOf(
+            item("1", SubmissionState.QUEUED), item("2", SubmissionState.SUBMITTED), item("3", SubmissionState.SUBMITTED),
+        )).sentPercent)
+        assertTrue(item("1", SubmissionState.NEEDS_ATTENTION, "SERVICE_UNAVAILABLE").canRetry)
+        assertFalse(item("2", SubmissionState.NEEDS_ATTENTION, "DUPLICATE_EXPRESSION").canRetry)
+        assertFalse(item("3", SubmissionState.NEEDS_ATTENTION, "UNREADABLE_DRAFT").canRetry)
+        assertFalse(item("4", SubmissionState.UPLOADING).canRetry)
+    }
+
+    @Test
+    fun homeCountsFollowQueueEmissions() = withMain { store ->
+        val queue = FakeQueue()
+        val home = HomeViewModel(session, queue).stored(store)
+        assertEquals("Ana", home.state.value.firstName)
+        queue.items.value = listOf(item("1", SubmissionState.QUEUED))
+        runCurrent()
+        assertEquals(1, home.state.value.summary.pending)
+        queue.items.value = listOf(item("1", SubmissionState.SUBMITTED))
+        runCurrent()
+        assertEquals(100, home.state.value.summary.sentPercent)
+    }
+
+    @Test
+    fun recordsFilterAndSortByCreationTime() = withMain { store ->
+        val queue = FakeQueue()
+        val model = RecordsViewModel(session.accountId, queue).stored(store)
+        queue.items.value = listOf(
+            item("2", SubmissionState.QUEUED), item("1", SubmissionState.SUBMITTED),
+            item("3", SubmissionState.UPLOADING), item("4", SubmissionState.NEEDS_ATTENTION),
+        )
+        runCurrent()
+        assertEquals(listOf("4", "3", "2", "1"), model.state.value.items.map { it.contributionId })
+        model.onIntent(RecordsIntent.Filter(SubmissionFilter.PENDING))
+        runCurrent()
+        assertEquals(listOf("3", "2"), model.state.value.items.map { it.contributionId })
+        model.onIntent(RecordsIntent.Filter(SubmissionFilter.PROBLEMS))
+        runCurrent()
+        assertEquals(listOf("4"), model.state.value.items.map { it.contributionId })
+    }
+
+    @Test
+    fun syncOnlyRetriesEligibleItemsAndIgnoresExtraTapsWhileRequesting() = withMain { store ->
+        val queue = FakeQueue()
+        val model = SyncViewModel(session.accountId, queue).stored(store)
+        queue.items.value = listOf(item("1", SubmissionState.NEEDS_ATTENTION, "DUPLICATE_EXPRESSION"))
+        runCurrent()
+        assertFalse(model.state.value.canRetry)
+        model.onIntent(SyncIntent.Retry)
+        assertTrue(queue.retryCalls.isEmpty())
+
+        queue.items.value += item("2", SubmissionState.NEEDS_ATTENTION, "SERVICE_UNAVAILABLE")
+        runCurrent()
+        assertTrue(model.state.value.canRetry)
+        model.onIntent(SyncIntent.Retry)
+        model.onIntent(SyncIntent.Retry)
+        runCurrent()
+        assertEquals(listOf("owner"), queue.retryCalls)
+        assertFalse(model.state.value.canRetry)
+        queue.gate.complete(Unit)
+        runCurrent()
+        assertTrue(model.state.value.canRetry)
+    }
+
+    @Test
+    fun profileRequiresConfirmationBeforeLoggingOut() = withMain { store ->
+        val auth = object : AuthRepository {
+            override val session = MutableStateFlow<Session?>(this@TabViewModelsTest.session)
+            override suspend fun login(email: String, password: String) = Outcome.Success(this@TabViewModelsTest.session)
+            override suspend fun logout() { session.value = null }
+        }
+        val profile = ProfileViewModel(session, auth, FakeQueue(), AppVersion("0.1.0")).stored(store)
+        profile.onIntent(ProfileIntent.Confirm)
+        runCurrent()
+        assertNotNull(auth.session.value)
+        profile.onIntent(ProfileIntent.SignOut)
+        assertTrue(profile.state.value.confirmSignOut)
+        profile.onIntent(ProfileIntent.Cancel)
+        assertFalse(profile.state.value.confirmSignOut)
+        assertNotNull(auth.session.value)
+        profile.onIntent(ProfileIntent.SignOut)
+        profile.onIntent(ProfileIntent.Confirm)
+        runCurrent()
+        assertNull(auth.session.value)
+    }
+
+    private fun item(id: String, state: SubmissionState, problem: String? = null) =
+        Submission(id, id, state, problem = problem, createdAt = id.toLong())
+
+    private class FakeQueue : SubmissionQueue {
+        val items = MutableStateFlow<List<Submission>>(emptyList())
+        val retryCalls = mutableListOf<String>()
+        val gate = CompletableDeferred<Unit>()
+        override fun submissions(accountId: String) = items
+        override suspend fun enqueue(accountId: String, draft: RecordingDraft) = Unit
+        override suspend fun retryNow(accountId: String) {
+            retryCalls += accountId
+            gate.await()
+        }
+    }
+
+    private fun <T : ViewModel> T.stored(store: ViewModelStore): T = apply { store.put("model", this) }
+
+    private fun withMain(block: suspend TestScope.(ViewModelStore) -> Unit) = runTest {
+        Dispatchers.setMain(StandardTestDispatcher(testScheduler))
+        val store = ViewModelStore()
+        try {
+            block(store)
+        } finally {
+            store.clear()
+            runCurrent()
+            Dispatchers.resetMain()
+        }
+    }
+}

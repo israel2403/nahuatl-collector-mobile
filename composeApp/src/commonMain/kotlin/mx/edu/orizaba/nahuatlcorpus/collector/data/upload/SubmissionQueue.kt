@@ -1,6 +1,7 @@
 package mx.edu.orizaba.nahuatlcorpus.collector.data.upload
 
 import kotlinx.coroutines.flow.Flow
+import mx.edu.orizaba.nahuatlcorpus.shared.jsonapi.ErrorCode
 import mx.edu.orizaba.nahuatlcorpus.collector.feature.record.domain.RecordingDraft
 
 /** Upload state of a saved contribution. */
@@ -13,6 +14,7 @@ data class Submission(
     /** The recording service's contribution resource attribute, once available. */
     val publicCode: String? = null,
     val problem: String? = null,
+    val createdAt: Long = 0,
 )
 
 /**
@@ -24,4 +26,15 @@ interface SubmissionQueue {
     suspend fun enqueue(accountId: String, draft: RecordingDraft)
 
     fun submissions(accountId: String): Flow<List<Submission>>
+
+    suspend fun retryNow(accountId: String)
 }
+
+internal val Submission.canRetry: Boolean
+    get() = when (state) {
+        SubmissionState.QUEUED -> true
+        SubmissionState.NEEDS_ATTENTION -> ErrorCode.entries.firstOrNull { it.name == problem }?.let {
+            it.httpStatus >= 500 || it == ErrorCode.TOO_MANY_REQUESTS || it == ErrorCode.VERSION_CONFLICT
+        } == true
+        else -> false
+    }

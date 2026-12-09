@@ -23,6 +23,7 @@ import mx.edu.orizaba.nahuatlcorpus.collector.data.catalog.CatalogRepository
 import mx.edu.orizaba.nahuatlcorpus.collector.data.draft.DraftFiles
 import mx.edu.orizaba.nahuatlcorpus.collector.data.local.CollectorDatabase
 import mx.edu.orizaba.nahuatlcorpus.collector.data.upload.SubmissionQueue
+import mx.edu.orizaba.nahuatlcorpus.collector.feature.profile.AppVersion
 import org.koin.core.KoinApplication
 import org.koin.core.module.Module
 import org.koin.dsl.koinApplication
@@ -52,6 +53,11 @@ fun CollectorAndroidApp(onExit: () -> Unit) {
             single<DraftFiles> { services.files }
             single<DraftAudioPaths> { services.files }
             single<AuthRepository> { services.auth }
+            single {
+                @Suppress("DEPRECATION")
+                val name = runCatching { context.packageManager.getPackageInfo(context.packageName, 0).versionName }.getOrNull()
+                AppVersion(name)
+            }
             single<CatalogRepository> { services.catalog }
             single<SubmissionQueue> { services.queue }
             single<AudioRecorder> { AndroidAudioRecorder(context, audioScope) }

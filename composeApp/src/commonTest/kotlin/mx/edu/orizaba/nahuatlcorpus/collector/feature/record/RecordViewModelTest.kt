@@ -24,7 +24,6 @@ import mx.edu.orizaba.nahuatlcorpus.collector.data.draft.DraftStore
 import mx.edu.orizaba.nahuatlcorpus.collector.data.upload.Submission
 import mx.edu.orizaba.nahuatlcorpus.collector.data.upload.SubmissionQueue
 import mx.edu.orizaba.nahuatlcorpus.collector.data.upload.SubmissionState
-import mx.edu.orizaba.nahuatlcorpus.collector.feature.login.StubAuth
 import mx.edu.orizaba.nahuatlcorpus.collector.feature.record.domain.*
 import mx.edu.orizaba.nahuatlcorpus.collector.platform.*
 import mx.edu.orizaba.nahuatlcorpus.shared.domain.Role
@@ -304,6 +303,7 @@ class RecordViewModelTest {
                 uploads.value = listOf(Submission(draft.contributionId, draft.metadata.nahuatlText, SubmissionState.QUEUED))
             }
             override fun submissions(accountId: String) = uploads
+            override suspend fun retryNow(accountId: String) = Unit
         }
 
         fun restart() {
@@ -311,7 +311,7 @@ class RecordViewModelTest {
             owner = ViewModelStore()
             val session = Session("account", "Demo", "demo@example.invalid", setOf(Role.CONTRIBUTOR))
             model = RecordViewModel(
-                session, StubAuth(Outcome.Success(session)),
+                session,
                 DraftRepository(store, files, { "draft-${++sequence}" }, { 1L }),
                 DemoCatalogRepository(listOf(CatalogItem("otros", "Otros")), listOf(CatalogItem("otra", "Otra"))),
                 recorder, object : TakeAnalyzer {

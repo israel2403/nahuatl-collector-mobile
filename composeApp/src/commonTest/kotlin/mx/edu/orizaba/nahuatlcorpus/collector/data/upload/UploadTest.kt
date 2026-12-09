@@ -203,6 +203,41 @@ class UploadTest {
         dao.rows.value.single().problem shouldBe "DUPLICATE_EXPRESSION"
         queue.submissions(backend.userId).first().single().problem shouldBe "DUPLICATE_EXPRESSION"
     }
+    @Test
+    fun manualRetrySchedulesOnlyEligibleItemsForTheSignedInAccount() = runTest {
+        val (auth, uploader) = signedIn()
+        auth.login("ana@example.org", "correcta")
+        val dao = MemorySubmissionDao()
+        val scheduled = mutableListOf<String>()
+        val queue = PersistentSubmissionQueue(
+            dao,
+            object : SubmissionFiles {
+                override suspend fun archive(accountId: String, draft: RecordingDraft) = draft
+                override suspend fun release(accountId: String, contributionId: String) = Unit
+            },
+            object : UploadScheduler {
+                override fun schedule(contributionId: String) = Unit
+                override fun scheduleNow(contributionId: String) { scheduled += contributionId }
+            },
+            uploader, { auth.accountId }, { 0 },
+        )
+        queue.enqueue(backend.userId, draft())
+        val row = dao.rows.value.single()
+        dao.insert(row.copy(contributionId = "busy", state = "UPLOADING"))
+        dao.insert(row.copy(contributionId = "submitted", state = "SUBMITTED"))
+        dao.insert(row.copy(contributionId = "try-again", state = "NEEDS_ATTENTION", problem = "SERVICE_UNAVAILABLE"))
+        dao.insert(row.copy(contributionId = "duplicate", state = "NEEDS_ATTENTION", problem = "DUPLICATE_EXPRESSION"))
+        dao.insert(row.copy(contributionId = "other-account", accountId = "other"))
+        queue.retryNow("other")
+        scheduled shouldBe emptyList()
+
+        queue.retryNow(backend.userId)
+        scheduled shouldContainExactly listOf(contributionId, "try-again")
+        dao.find("try-again")?.state shouldBe "QUEUED"
+        dao.find("duplicate")?.problem shouldBe "DUPLICATE_EXPRESSION"
+        backend.requests.none { it.startsWith("POST /api/v1/contributions") } shouldBe true
+    }
+
 }
 
 class MemorySubmissionDao : SubmissionDao {

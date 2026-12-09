@@ -1,5 +1,6 @@
 package mx.edu.orizaba.nahuatlcorpus.collector.core.demo
 
+import kotlin.time.Clock
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -62,11 +63,18 @@ internal class DemoSubmissionQueue(
 ) : SubmissionQueue {
     private val mutex = Mutex()
     private val records = MutableStateFlow<Map<String, List<Submission>>>(emptyMap())
+    private val retries = MutableStateFlow<List<String>>(emptyList())
+    val retryCalls = retries.asStateFlow()
+
+    override suspend fun retryNow(accountId: String) {
+        retries.update { it + accountId }
+    }
 
     override suspend fun enqueue(accountId: String, draft: RecordingDraft) = mutex.withLock {
         if (records.value[accountId].orEmpty().any { it.contributionId == draft.contributionId }) return@withLock
         files.archive(accountId, draft)
-        val item = Submission(draft.contributionId, draft.metadata.nahuatlText, SubmissionState.QUEUED)
+        val item = Submission(draft.contributionId, draft.metadata.nahuatlText, SubmissionState.QUEUED,
+            createdAt = Clock.System.now().toEpochMilliseconds())
         records.update { it + (accountId to (it[accountId].orEmpty() + item)) }
         scope.launch {
             delay(850)

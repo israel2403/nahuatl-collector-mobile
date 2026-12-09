@@ -32,10 +32,18 @@ import org.jetbrains.compose.resources.stringResource
 
 @Composable
 @OptIn(androidx.compose.ui.ExperimentalComposeUiApi::class)
-internal fun RecordRoute(viewModel: RecordViewModel, back: @Composable (() -> Unit) -> Unit) {
+internal fun RecordRoute(viewModel: RecordViewModel, onExit: () -> Unit, back: @Composable (() -> Unit) -> Unit) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     val keyboard = LocalSoftwareKeyboardController.current
-    LaunchedEffect(viewModel, keyboard) { viewModel.effects.collect { keyboard?.hide() } }
+    val exit by rememberUpdatedState(onExit)
+    LaunchedEffect(viewModel, keyboard) {
+        viewModel.effects.collect {
+            when (it) {
+                RecordEffect.HideKeyboard -> keyboard?.hide()
+                RecordEffect.Exit -> exit()
+            }
+        }
+    }
     LifecycleEventEffect(Lifecycle.Event.ON_STOP) { viewModel.onIntent(RecordIntent.Background) }
     back { viewModel.onIntent(RecordIntent.Back) }
     RecordScreen(state, viewModel::onIntent)

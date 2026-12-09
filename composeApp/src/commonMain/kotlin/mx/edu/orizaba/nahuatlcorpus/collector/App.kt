@@ -1,7 +1,7 @@
 package mx.edu.orizaba.nahuatlcorpus.collector
 
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.key
 import androidx.compose.runtime.getValue
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.compose.NavHost
@@ -11,6 +11,7 @@ import kotlinx.serialization.Serializable
 import mx.edu.orizaba.nahuatlcorpus.collector.core.di.appModule
 import mx.edu.orizaba.nahuatlcorpus.collector.core.di.demoModule
 import mx.edu.orizaba.nahuatlcorpus.collector.core.theme.TepetlTheme
+import mx.edu.orizaba.nahuatlcorpus.collector.core.navigation.MainShell
 import mx.edu.orizaba.nahuatlcorpus.collector.data.auth.AuthRepository
 import mx.edu.orizaba.nahuatlcorpus.collector.data.catalog.CatalogItem
 import mx.edu.orizaba.nahuatlcorpus.collector.feature.login.LoginRoute
@@ -27,10 +28,13 @@ import org.koin.core.module.Module
 import org.koin.core.parameter.parametersOf
 
 @Serializable
-private data object LoginDestination
+internal data object LoginDestination
 
 @Serializable
-private data object RecordDestination
+internal data object MainDestination
+
+@Serializable
+internal data object RecordDestination
 
 @Composable
 internal fun App(container: KoinApplication, onExit: () -> Unit, back: @Composable (() -> Unit) -> Unit) {
@@ -66,28 +70,24 @@ private fun CollectorNavigation(onExit: () -> Unit, back: @Composable (() -> Uni
     val auth = koinInject<AuthRepository>()
     val session by auth.session.collectAsStateWithLifecycle()
     val contributor = session?.takeIf { Role.CONTRIBUTOR in it.roles }
-    val nav = rememberNavController()
-    NavHost(nav, startDestination = LoginDestination) {
-        composable<LoginDestination> {
-            LoginRoute(koinViewModel(), onExit)
-            LaunchedEffect(contributor) {
-                if (contributor != null) nav.navigate(RecordDestination) {
-                    popUpTo<LoginDestination> { inclusive = true }
-                    launchSingleTop = true
-                }
+    // Session changes replace the whole navigation state, including saved tab stacks.
+    key(contributor?.accountId) {
+        val nav = rememberNavController()
+        NavHost(nav, startDestination = if (contributor == null) LoginDestination else MainDestination) {
+            composable<LoginDestination> {
+                LoginRoute(koinViewModel(), onExit)
             }
-        }
-        composable<RecordDestination> {
-            if (contributor != null) {
-                val model = koinViewModel<RecordViewModel>(key = contributor.accountId,
-                    parameters = { parametersOf(contributor) })
-                RecordRoute(model, back)
-            } else {
-                LaunchedEffect(Unit) {
-                    nav.navigate(LoginDestination) {
-                        popUpTo<RecordDestination> { inclusive = true }
-                        launchSingleTop = true
-                    }
+            composable<MainDestination> {
+                if (contributor != null) MainShell(
+                    contributor, onRecord = { nav.navigate(RecordDestination) { launchSingleTop = true } },
+                    onExit = onExit, back = back,
+                )
+            }
+            composable<RecordDestination> {
+                if (contributor != null) {
+                    val model = koinViewModel<RecordViewModel>(key = contributor.accountId,
+                        parameters = { parametersOf(contributor) })
+                    RecordRoute(model, onExit = { nav.popBackStack() }, back = back)
                 }
             }
         }
