@@ -29,6 +29,7 @@ import mx.edu.orizaba.nahuatlcorpus.collector.feature.record.domain.FlowStep
 import mx.edu.orizaba.nahuatlcorpus.collector.feature.record.domain.RecordingDraft
 import mx.edu.orizaba.nahuatlcorpus.collector.feature.record.domain.RecordingFlow
 import mx.edu.orizaba.nahuatlcorpus.collector.feature.record.domain.TakePhase
+import mx.edu.orizaba.nahuatlcorpus.collector.feature.record.domain.TakeState
 import mx.edu.orizaba.nahuatlcorpus.collector.platform.AudioPlayer
 import mx.edu.orizaba.nahuatlcorpus.collector.platform.AudioRecorder
 import mx.edu.orizaba.nahuatlcorpus.collector.platform.DraftAudioPaths
@@ -49,6 +50,7 @@ data class RecordState(
     val initialLoading: Boolean = true,
     val busy: Boolean = false,
     val dialog: RecordDialog? = null,
+    val deletingTake: Int? = null,
     val chosenKind: ContributionKind = ContributionKind.WORD,
     val categories: List<CatalogItem> = emptyList(),
     val variants: List<CatalogItem> = emptyList(),
@@ -57,6 +59,7 @@ data class RecordState(
     val levels: List<Float> = emptyList(),
     val elapsedMs: Long = 0,
     val positionMs: Long? = null,
+    val playingTake: Int? = null,
     val flowError: FlowError? = null,
     val problem: RecordProblem? = null,
     val submission: SubmissionState = SubmissionState.QUEUED,
@@ -73,9 +76,11 @@ sealed interface RecordIntent {
     data object Start : RecordIntent
     data object Stop : RecordIntent
     data object Background : RecordIntent
-    data object PlayPause : RecordIntent
+    data class PlayPause(val number: Int) : RecordIntent
+    data object OpenTakes : RecordIntent
+    data object ContinueTakes : RecordIntent
     data object ConfirmTake : RecordIntent
-    data object RequestDeleteTake : RecordIntent
+    data class RequestDeleteTake(val number: Int) : RecordIntent
     data object DeleteTake : RecordIntent
     data object ContinueDraft : RecordIntent
     data object RequestDiscardDraft : RecordIntent
@@ -138,7 +143,11 @@ class RecordViewModel(
             }
         }
         viewModelScope.launch { recorder.autoStops.collect { onIntent(RecordIntent.Stop) } }
-        viewModelScope.launch { player.positionMs.collect { position -> mutableState.update { it.copy(positionMs = position) } } }
+        viewModelScope.launch {
+            player.positionMs.collect { position ->
+                mutableState.update { it.copy(positionMs = position, playingTake = it.playingTake.takeIf { position != null }) }
+            }
+        }
         viewModelScope.launch {
             queue.submissions(account).collect { values ->
                 submissions = values
@@ -183,8 +192,9 @@ class RecordViewModel(
         val draft = existing ?: drafts.start(account)
         mutableState.update {
             it.copy(initialLoading = false, draft = draft, chosenKind = draft.kind ?: ContributionKind.WORD,
-                dialog = if (existing != null) RecordDialog.RESUME else null, problem = null)
+                dialog = if (existing != null && draft.step != FlowStep.Saving) RecordDialog.RESUME else null, problem = null)
         }
+        if (draft.step == FlowStep.Saving) save()
     }
 
     private suspend fun handle(intent: RecordIntent) {
@@ -201,19 +211,32 @@ class RecordViewModel(
             RecordIntent.Stop -> finish()
             RecordIntent.Background -> {
                 persistMetadata()
-                player.stop()
+                stopPlayback()
                 finish()
             }
-            RecordIntent.PlayPause -> play()
-            RecordIntent.ConfirmTake -> {
-                player.stop()
-                if (apply(FlowEvent.TakeConfirmed) && state.value.draft?.step == FlowStep.Complete) save()
+            is RecordIntent.PlayPause -> play(intent.number)
+            RecordIntent.OpenTakes -> {
+                if (apply(FlowEvent.OpenTakes)) stopPlayback()
             }
-            RecordIntent.RequestDeleteTake -> dialog(RecordDialog.DELETE_TAKE)
+            RecordIntent.ContinueTakes -> {
+                if (apply(FlowEvent.ContinueTakes)) stopPlayback()
+            }
+            RecordIntent.ConfirmTake -> {
+                stopPlayback()
+                apply(FlowEvent.TakeConfirmed)
+            }
+            is RecordIntent.RequestDeleteTake -> {
+                val draft = current.draft
+                if (current.dialog == null && draft != null && RecordingFlow.canRemove(draft, intent.number)) {
+                    stopPlayback()
+                    mutableState.update { it.copy(dialog = RecordDialog.DELETE_TAKE, deletingTake = intent.number) }
+                }
+            }
             RecordIntent.DeleteTake -> {
-                player.stop()
-                apply(FlowEvent.TakeDiscarded)
-                dialog(null)
+                val number = current.deletingTake
+                if (current.dialog == RecordDialog.DELETE_TAKE && number != null && apply(FlowEvent.RemoveTake(number))) {
+                    dialog(null)
+                }
             }
             RecordIntent.ContinueDraft -> resume()
             RecordIntent.RequestDiscardDraft -> dialog(RecordDialog.DISCARD_DRAFT)
@@ -234,8 +257,8 @@ class RecordViewModel(
                 current.saved != null -> newDraft()
                 current.draft?.step == FlowStep.ChoosingKind -> dialog(RecordDialog.SIGN_OUT)
                 else -> leaveMetadata {
-                    player.stop()
-                    apply(FlowEvent.Back)
+                    stopPlayback()
+                    apply(if (current.draft?.step is FlowStep.Overview) FlowEvent.CloseTakes else FlowEvent.Back)
                 }
             }
             RecordIntent.RetryCatalog -> loadCatalog()
@@ -243,7 +266,7 @@ class RecordViewModel(
             RecordIntent.RequestSignOut -> dialog(RecordDialog.SIGN_OUT)
             RecordIntent.SignOut -> leaveMetadata {
                 finish()
-                player.stop()
+                stopPlayback()
                 auth.logout()
             }
         }
@@ -399,13 +422,22 @@ class RecordViewModel(
         }
     }
 
-    private suspend fun play() {
+    private suspend fun play(number: Int) {
+        if (state.value.dialog != null) return
         val draft = state.value.draft ?: return
-        val step = draft.step as? FlowStep.Take ?: return
-        if (step.phase != TakePhase.REVIEWING) return
-        val file = draft.takes[step.number]?.filePath ?: return
+        when (val step = draft.step) {
+            is FlowStep.Take -> if (step.number != number || step.phase != TakePhase.REVIEWING) return
+            FlowStep.Complete, is FlowStep.Overview -> Unit
+            else -> return
+        }
+        val take = draft.takes[number]?.takeIf { it.state != TakeState.RECORDING } ?: return
+        val stopping = state.value.playingTake == number && player.positionMs.value != null
+        stopPlayback()
+        if (stopping) return
         try {
-            if (player.positionMs.value != null) player.stop() else player.play(file)
+            player.play(take.filePath)
+            val position = player.positionMs.value
+            if (position != null) mutableState.update { it.copy(positionMs = position, playingTake = number) }
         } catch (failure: CancellationException) {
             throw failure
         } catch (_: Exception) {
@@ -413,15 +445,28 @@ class RecordViewModel(
         }
     }
 
+    private fun stopPlayback() {
+        if (state.value.playingTake != null || player.positionMs.value != null) player.stop()
+        mutableState.update { it.copy(positionMs = null, playingTake = null) }
+    }
+
     private suspend fun save() {
+        if (state.value.dialog != null) return
+        if (state.value.draft?.step == FlowStep.Complete && !apply(FlowEvent.BeginSave)) return
         val draft = state.value.draft ?: return
-        if (draft.step != FlowStep.Complete) return
-        queue.enqueue(account, draft)
-        drafts.discard(account, draft, keepFiles = true)
-        val submitted = submissions.firstOrNull { it.contributionId == draft.contributionId }
-        mutableState.update {
-            it.copy(saved = draft, draft = null, submission = submitted?.state ?: SubmissionState.QUEUED,
-                publicCode = submitted?.publicCode, problem = null)
+        if (draft.step != FlowStep.Saving || !draft.allTakesConfirmed) return
+        stopPlayback()
+        mutableState.update { it.copy(busy = true) }
+        try {
+            queue.enqueue(account, draft)
+            drafts.discard(account, draft, keepFiles = true)
+            val submitted = submissions.firstOrNull { it.contributionId == draft.contributionId }
+            mutableState.update {
+                it.copy(saved = draft, draft = null, submission = submitted?.state ?: SubmissionState.QUEUED,
+                    publicCode = submitted?.publicCode, problem = null)
+            }
+        } finally {
+            mutableState.update { it.copy(busy = false) }
         }
     }
 
@@ -433,7 +478,7 @@ class RecordViewModel(
         }
     }
 
-    private fun dialog(value: RecordDialog?) = mutableState.update { it.copy(dialog = value) }
+    private fun dialog(value: RecordDialog?) = mutableState.update { it.copy(dialog = value, deletingTake = null) }
     private fun problem(value: RecordProblem) = mutableState.update { it.copy(problem = value) }
     private fun recording(value: RecordState) = (value.draft?.step as? FlowStep.Take)?.phase == TakePhase.RECORDING
 

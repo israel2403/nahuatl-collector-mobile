@@ -3,6 +3,7 @@ package mx.edu.orizaba.nahuatlcorpus.collector.feature.record.domain
 import mx.edu.orizaba.nahuatlcorpus.shared.domain.ContributionDraft
 import mx.edu.orizaba.nahuatlcorpus.shared.domain.ContributionKind
 import mx.edu.orizaba.nahuatlcorpus.shared.domain.TranslationState
+import mx.edu.orizaba.nahuatlcorpus.shared.domain.REQUIRED_TAKES
 import mx.edu.orizaba.nahuatlcorpus.shared.domain.TakeNumber
 import mx.edu.orizaba.nahuatlcorpus.shared.domain.TakeStyle
 import mx.edu.orizaba.nahuatlcorpus.shared.dsp.Prosody
@@ -23,8 +24,14 @@ sealed interface FlowStep {
         val style: TakeStyle? get() = TakeNumber.of(number).getOrNull()?.let(TakeStyle::forTake)
     }
 
-    /** All takes confirmed; waiting for "Guardar registro" to move it into the upload queue. */
+    /** Overview opened from a take that the contributor can return to. */
+    data class Overview(val returnTo: Take) : FlowStep
+
+    /** All takes confirmed; the overview is now the current screen. */
     data object Complete : FlowStep
+
+    /** Save was requested and may have started moving audio to the upload queue. */
+    data object Saving : FlowStep
 }
 
 /** The three recording screens of one take. */
@@ -104,13 +111,15 @@ data class RecordingDraft(
     val confirmedTakes: List<DraftTake>
         get() = takes.values.filter { it.state == TakeState.CONFIRMED }.sortedBy { it.number }
 
-    /** Compares a reviewing take with the current first take, including after a retake. */
-    internal fun reviewVariation(): TakeVariation {
-        val review = step as? FlowStep.Take ?: return TakeVariation.UNKNOWN
-        val style = review.style ?: return TakeVariation.UNKNOWN
-        if (review.phase != TakePhase.REVIEWING || style == TakeStyle.NORMAL) return TakeVariation.UNKNOWN
+    val allTakesConfirmed: Boolean
+        get() = (1..REQUIRED_TAKES).all { takes[it]?.state == TakeState.CONFIRMED }
+
+    /** Always compares with the current first take. */
+    internal fun takeVariation(number: Int): TakeVariation {
+        val style = TakeNumber.of(number).getOrNull()?.let(TakeStyle::forTake) ?: return TakeVariation.UNKNOWN
+        if (style == TakeStyle.NORMAL) return TakeVariation.UNKNOWN
         val first = takes[1]?.analysis?.prosody ?: return TakeVariation.UNKNOWN
-        val current = takes[review.number]?.analysis?.prosody ?: return TakeVariation.UNKNOWN
+        val current = takes[number]?.analysis?.prosody ?: return TakeVariation.UNKNOWN
         return TakeVariation.of(style, first, current)
     }
 

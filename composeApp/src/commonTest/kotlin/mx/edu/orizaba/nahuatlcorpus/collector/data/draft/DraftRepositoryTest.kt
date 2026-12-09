@@ -118,13 +118,42 @@ class DraftRepositoryTest {
         val take = legacy.confirmedTakes.single()
         val analysis = assertNotNull(take.analysis)
         analysis.prosody shouldBe null
-        DraftCodec.SCHEMA_VERSION shouldBe 2
+        DraftCodec.SCHEMA_VERSION shouldBe 3
         DraftCodec.decode(DraftCodec.encode(legacy), 2) shouldBe legacy
 
         val upgraded = legacy.copy(takes = mapOf(
             1 to take.copy(analysis = analysis.copy(prosody = Prosody(810, 153.0, 2.5, 71))),
         ))
         DraftCodec.decode(DraftCodec.encode(upgraded), 2) shouldBe upgraded
+    }
+
+    @Test
+    fun v3PersistsOverviewOriginAndReadsV2Complete() {
+        val ready = FlowStep.Take(2, TakePhase.READY)
+        val overview = RecordingDraft("draft", step = FlowStep.Overview(ready))
+        DraftCodec.decode(DraftCodec.encode(overview), 3) shouldBe overview
+        val complete = overview.copy(step = FlowStep.Complete)
+        DraftCodec.decode(DraftCodec.encode(complete), 2) shouldBe complete
+        val saving = complete.copy(step = FlowStep.Saving)
+        DraftCodec.decode(DraftCodec.encode(saving), 3) shouldBe saving
+    }
+
+    @Test
+    fun removingAnEarlierTakePersistsItsAbsenceBeforeDeletingTheFile() = runTest {
+        val draft = recordingDraft()
+            .on(FlowEvent.RecordingFinished(TakeAnalysis("h", 900, -6.0, false, RecordingQuality.OPTIMAL)))
+            .on(FlowEvent.TakeConfirmed).on(FlowEvent.OpenTakes)
+        val checkingFiles = object : DraftFiles by files {
+            override suspend fun delete(paths: Set<String>) {
+                paths shouldBe setOf("/d/take-1.wav")
+                store.load("u1")?.takes?.isEmpty() shouldBe true
+                store.load("u1")?.step shouldBe FlowStep.Take(1, TakePhase.READY)
+                files.delete(paths)
+            }
+        }
+        val repository = DraftRepository(store, checkingFiles, { "unused" }, { 43L })
+        repository.apply("u1", draft, FlowEvent.RemoveTake(1)).shouldBeInstanceOf<FlowResult.Moved>()
+        files.present shouldBe emptySet()
     }
 
 }

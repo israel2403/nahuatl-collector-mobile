@@ -55,7 +55,7 @@ class CollectorScreensTest {
         compose.onNodeWithText("Calidad del audio: Sin voz detectada").assertExists()
         compose.onNodeWithText("Confirmar audio").performScrollTo().assertIsNotEnabled()
         compose.onNodeWithText("Eliminar y volver a grabar").performScrollTo().performClick()
-        compose.runOnIdle { assertEquals(RecordIntent.RequestDeleteTake, intent) }
+        compose.runOnIdle { assertEquals(RecordIntent.RequestDeleteTake(1), intent) }
     }
     @Test
     fun savedShowsPlaceholderThenPublicCodeWithoutExposingUuid() {
@@ -134,6 +134,40 @@ class CollectorScreensTest {
             }
             compose.onNodeWithText(case.second).assertDoesNotExist()
         }
+    }
+
+    @Test
+    fun takesOverviewShowsPendingRowsAndNumberedDeleteDialog() {
+        val first = DraftTake(1, "one.wav", TakeState.CONFIRMED, 500,
+            TakeAnalysis("one", 1800, -6.0, false, RecordingQuality.OPTIMAL))
+        val draft = RecordingDraft("draft", step = FlowStep.Overview(FlowStep.Take(2, TakePhase.READY)), takes = mapOf(1 to first))
+        val state = mutableStateOf(RecordState(draft = draft, initialLoading = false))
+        var intent: RecordIntent? = null
+        compose.setContent {
+            TepetlTheme {
+                RecordScreen(state.value) {
+                    intent = it
+                    if (it is RecordIntent.RequestDeleteTake) state.value =
+                        state.value.copy(dialog = RecordDialog.DELETE_TAKE, deletingTake = it.number)
+                }
+            }
+        }
+        compose.onNodeWithText("Tus tomas").assertExists()
+        for (number in 1..3) compose.onNodeWithText("Toma $number").assertExists()
+        compose.onAllNodesWithText("Pendiente").assertCountEquals(2)
+        compose.onNodeWithContentDescription("Reproducir toma 2").assertDoesNotExist()
+        compose.onNodeWithText("Guardar registro").assertDoesNotExist()
+        compose.onNodeWithText("Continuar con la toma 2").performScrollTo().assertIsEnabled()
+        compose.onNodeWithText("Eliminar y volver a grabar").performScrollTo().performClick()
+        compose.onNodeWithText("¿Eliminar la toma 1?").assertExists()
+        compose.onNodeWithText("Tendrás que grabarla de nuevo.").assertExists()
+        compose.onNodeWithText("Eliminar").performClick()
+        compose.runOnIdle { assertEquals(RecordIntent.DeleteTake, intent) }
+
+        val complete = draft.copy(step = FlowStep.Complete, takes = (1..3).associateWith { first.copy(number = it) })
+        compose.runOnIdle { state.value = RecordState(draft = complete, initialLoading = false) }
+        compose.onNodeWithText("Guardar registro").performScrollTo().assertIsEnabled().performClick()
+        compose.runOnIdle { assertEquals(RecordIntent.Save, intent) }
     }
 
 }

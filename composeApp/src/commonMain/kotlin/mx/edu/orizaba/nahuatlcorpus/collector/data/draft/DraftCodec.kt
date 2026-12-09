@@ -21,7 +21,7 @@ import mx.edu.orizaba.nahuatlcorpus.shared.dsp.RecordingQuality
  * domain model can change freely; bump [SCHEMA_VERSION] and add a migration when the format changes.
  */
 object DraftCodec {
-    const val SCHEMA_VERSION: Int = 2
+    const val SCHEMA_VERSION: Int = 3
 
     private val json = Json { ignoreUnknownKeys = true; encodeDefaults = true }
 
@@ -54,6 +54,8 @@ object DraftCodec {
         @Serializable @SerialName("kind") data object Kind : Step
         @Serializable @SerialName("metadata") data object Metadata : Step
         @Serializable @SerialName("take") data class Take(val number: Int, val phase: TakePhase) : Step
+        @Serializable @SerialName("overview") data class Overview(val returnTo: Take) : Step
+        @Serializable @SerialName("saving") data object Saving : Step
         @Serializable @SerialName("complete") data object Complete : Step
     }
 
@@ -102,7 +104,9 @@ object DraftCodec {
             FlowStep.ChoosingKind -> Step.Kind
             FlowStep.EditingMetadata -> Step.Metadata
             is FlowStep.Take -> Step.Take(s.number, s.phase)
+            is FlowStep.Overview -> Step.Overview(Step.Take(s.returnTo.number, s.returnTo.phase))
             FlowStep.Complete -> Step.Complete
+            FlowStep.Saving -> Step.Saving
         },
         kind = kind,
         metadata = with(metadata) {
@@ -124,7 +128,9 @@ object DraftCodec {
             Step.Kind -> FlowStep.ChoosingKind
             Step.Metadata -> FlowStep.EditingMetadata
             is Step.Take -> FlowStep.Take(s.number, s.phase)
+            is Step.Overview -> FlowStep.Overview(FlowStep.Take(s.returnTo.number, s.returnTo.phase))
             Step.Complete -> FlowStep.Complete
+            Step.Saving -> FlowStep.Saving
         },
         kind = kind,
         metadata = with(metadata) {

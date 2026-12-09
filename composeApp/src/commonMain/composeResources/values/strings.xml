@@ -60,10 +60,6 @@
     <string name="check_audio">¿Está seguro de que este es el audio correcto?</string>
     <string name="confirm">Confirmar audio</string>
     <string name="delete_retry">Eliminar y volver a grabar</string>
-    <string name="delete_title">¿Eliminar grabación?</string>
-    <string name="delete_hint">El audio actual se eliminará para que pueda realizar una nueva grabación.</string>
-    <string name="keep">Cancelar</string>
-    <string name="delete">Eliminar y regrabar</string>
     <string name="resume_title">Grabación pendiente</string>
     <string name="resume_hint_named">Tienes un borrador de «%1$s» con %2$d de %3$d tomas confirmadas.</string>
     <string name="resume_hint_unnamed">Tienes un borrador sin texto con %1$d de %2$d tomas confirmadas.</string>
@@ -150,4 +146,13 @@
     <string name="take_expressive_instruction">Ahora cambia la entonación: como pregunta, con emoción o con otro tono.</string>
     <string name="take_slower_warning">Suena casi igual de rápida que la toma 1. Para entrenar el modelo, intenta decirla más despacio.</string>
     <string name="take_expressive_warning">Suena con la misma entonación que la toma 1. Prueba como pregunta, con emoción o con otro tono.</string>
+    <string name="takes_overview">Tus tomas</string>
+    <string name="view_takes">Ver tomas (%1$d/%2$d)</string>
+    <string name="take_pending">Pendiente</string>
+    <string name="continue_take">Continuar con la toma %1$d</string>
+    <string name="delete_number_title">¿Eliminar la toma %1$d?</string>
+    <string name="delete_number_hint">Tendrás que grabarla de nuevo.</string>
+    <string name="delete_take_accept">Eliminar</string>
+    <string name="play_take">Reproducir toma %1$d</string>
+    <string name="stop_take">Detener toma %1$d</string>
 </resources>

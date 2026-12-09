@@ -24,6 +24,12 @@ sealed interface FlowEvent {
     /** "Eliminar y regrabar" confirmed in the modal, or a failed recording. */
     data object TakeDiscarded : FlowEvent
 
+    data object OpenTakes : FlowEvent
+    data object CloseTakes : FlowEvent
+    data object ContinueTakes : FlowEvent
+    data class RemoveTake(val number: Int) : FlowEvent
+    data object BeginSave : FlowEvent
+
     data object Back : FlowEvent
 }
 
@@ -107,9 +113,29 @@ object RecordingFlow {
                     null
                 }
 
+            FlowEvent.OpenTakes ->
+                if (step is FlowStep.Take && step.phase != TakePhase.RECORDING) {
+                    draft.copy(step = FlowStep.Overview(step))
+                } else null
+
+            FlowEvent.CloseTakes ->
+                if (step is FlowStep.Overview) draft.copy(step = step.returnTo) else null
+
+            FlowEvent.ContinueTakes ->
+                if (step is FlowStep.Overview) draft.copy(step = resumeStep(draft)) else null
+
+            is FlowEvent.RemoveTake ->
+                if (canRemove(draft, event.number)) {
+                    draft.copy(step = FlowStep.Take(event.number, TakePhase.READY), takes = draft.takes - event.number)
+                } else null
+
+            FlowEvent.BeginSave ->
+                if (step == FlowStep.Complete && draft.allTakesConfirmed) draft.copy(step = FlowStep.Saving) else null
+
             FlowEvent.Back -> when {
                 step == FlowStep.EditingMetadata -> draft.copy(step = FlowStep.ChoosingKind)
                 step is FlowStep.Take && step.phase != TakePhase.RECORDING -> draft.copy(step = FlowStep.EditingMetadata)
+                step is FlowStep.Overview -> draft.copy(step = step.returnTo)
                 step == FlowStep.Complete -> draft.copy(step = FlowStep.EditingMetadata)
                 else -> null
             }
@@ -131,6 +157,17 @@ object RecordingFlow {
             takes = draft.takes + (step.number to take.copy(state = TakeState.UNREVIEWED, analysis = null)),
         )
     }
+
+    internal fun canRemove(draft: RecordingDraft, number: Int): Boolean =
+        number in 1..REQUIRED_TAKES && draft.takes[number]?.let { it.state != TakeState.RECORDING } == true &&
+            when (val step = draft.step) {
+                is FlowStep.Take -> step.phase != TakePhase.RECORDING
+                is FlowStep.Overview, FlowStep.Complete -> true
+                else -> false
+            }
+
+    internal fun nextTake(draft: RecordingDraft): Int? =
+        (resumeStep(draft) as? FlowStep.Take)?.number
 
     /** Takes whose file needs header repair and analysis before they can be reviewed. */
     fun needsAnalysis(draft: RecordingDraft): List<DraftTake> =

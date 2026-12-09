@@ -144,20 +144,53 @@ class RecordingFlowTest {
             .on(FlowEvent.TakeConfirmed)
         val second = baseline.on(FlowEvent.RecordingStarted("two.wav", 500))
         val similar = second.on(FlowEvent.RecordingFinished(analysis("two").copy(prosody = first)))
-        similar.reviewVariation() shouldBe TakeVariation.TOO_SIMILAR
+        similar.takeVariation(2) shouldBe TakeVariation.TOO_SIMILAR
 
         val replacement = similar.takes.getValue(1).copy(analysis = analysis("new-one").copy(prosody = first.copy(speechMs = 500)))
-        similar.copy(takes = similar.takes + (1 to replacement)).reviewVariation() shouldBe TakeVariation.DISTINCT
-        second.on(FlowEvent.RecordingFinished(analysis("no-prosody"))).reviewVariation() shouldBe TakeVariation.UNKNOWN
+        similar.copy(takes = similar.takes + (1 to replacement)).takeVariation(2) shouldBe TakeVariation.DISTINCT
+        second.on(FlowEvent.RecordingFinished(analysis("no-prosody"))).takeVariation(2) shouldBe TakeVariation.UNKNOWN
 
         val third = similar.on(FlowEvent.TakeConfirmed).on(FlowEvent.RecordingStarted("three.wav", 500))
         val expressive = third.on(FlowEvent.RecordingFinished(analysis("three").copy(prosody = first.copy(medianPitchHz = 205.0))))
-        expressive.reviewVariation() shouldBe TakeVariation.DISTINCT
+        expressive.takeVariation(3) shouldBe TakeVariation.DISTINCT
         val unvoiced = first.copy(medianPitchHz = null, pitchRangeSemitones = null)
-        third.on(FlowEvent.RecordingFinished(analysis("three").copy(prosody = unvoiced))).reviewVariation() shouldBe TakeVariation.UNKNOWN
+        third.on(FlowEvent.RecordingFinished(analysis("three").copy(prosody = unvoiced))).takeVariation(3) shouldBe TakeVariation.UNKNOWN
         val flat = third.on(FlowEvent.RecordingFinished(analysis("three").copy(prosody = first)))
-        flat.reviewVariation() shouldBe TakeVariation.TOO_SIMILAR
+        flat.takeVariation(3) shouldBe TakeVariation.TOO_SIMILAR
         flat.on(FlowEvent.TakeConfirmed).step shouldBe FlowStep.Complete
+    }
+
+    @Test
+    fun anyConfirmedTakeCanBeRemovedAndConfirmedAgainFromComplete() {
+        var draft = readyForTakes()
+        for (number in 1..3) draft = draft.recordTake(number).on(FlowEvent.TakeConfirmed)
+        for (number in 1..3) {
+            val removed = draft.on(FlowEvent.RemoveTake(number))
+            removed.step shouldBe FlowStep.Take(number, TakePhase.READY)
+            RecordingFlow.orphanedFiles(draft, removed) shouldBe setOf("/drafts/c1/take-$number.wav")
+            RecordingFlow.recover(removed) shouldBe removed
+            draft = removed.recordTake(number, "retake-$number").on(FlowEvent.TakeConfirmed)
+            draft.step shouldBe FlowStep.Complete
+        }
+        RecordingFlow.recover(draft) shouldBe draft
+    }
+
+    @Test
+    fun midFlowOverviewRestoresItsOriginOrContinuesTheFirstUnconfirmedTake() {
+        val reviewing = readyForTakes().recordTake(1).on(FlowEvent.TakeConfirmed).recordTake(2)
+        val overview = reviewing.on(FlowEvent.OpenTakes)
+        RecordingFlow.recover(overview) shouldBe overview
+        overview.on(FlowEvent.CloseTakes).step shouldBe reviewing.step
+        overview.on(FlowEvent.ContinueTakes).step shouldBe reviewing.step
+        overview.rejects(FlowEvent.BeginSave).shouldBeInstanceOf<FlowError.NotAllowed>()
+
+        val removed = overview.on(FlowEvent.RemoveTake(1))
+        removed.recordTake(1, "replacement").on(FlowEvent.TakeConfirmed).step shouldBe reviewing.step
+        overview.on(FlowEvent.RemoveTake(2)).step shouldBe FlowStep.Take(2, TakePhase.READY)
+
+        val recording = removed.on(FlowEvent.RecordingStarted("new.wav", 500))
+        recording.rejects(FlowEvent.OpenTakes).shouldBeInstanceOf<FlowError.NotAllowed>()
+        recording.rejects(FlowEvent.RemoveTake(2)).shouldBeInstanceOf<FlowError.NotAllowed>()
     }
 
 }

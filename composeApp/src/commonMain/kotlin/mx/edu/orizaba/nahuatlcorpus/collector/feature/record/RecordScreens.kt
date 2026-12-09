@@ -47,8 +47,10 @@ internal fun RecordScreen(state: RecordState, onIntent: (RecordIntent) -> Unit) 
     val step = draft?.step
     val metadata = step == FlowStep.EditingMetadata
     val choosing = step == FlowStep.ChoosingKind
+    val overview = step == FlowStep.Complete || step is FlowStep.Overview
     val title = when {
         choosing -> null
+        overview -> stringResource(Res.string.takes_overview)
         metadata -> stringResource(Res.string.metadata)
         else -> stringResource(Res.string.new_record)
     }
@@ -67,6 +69,15 @@ internal fun RecordScreen(state: RecordState, onIntent: (RecordIntent) -> Unit) 
                 choosing -> KindScreen(state, onIntent)
                 metadata -> MetadataScreen(state, onIntent)
                 step is FlowStep.Take -> {
+                    if (step.phase != TakePhase.RECORDING) {
+                        TextButton(
+                            onClick = { onIntent(RecordIntent.OpenTakes) },
+                            enabled = !state.busy,
+                            modifier = Modifier.align(Alignment.End).heightIn(min = 48.dp),
+                        ) {
+                            Text(stringResource(Res.string.view_takes, draft.confirmedTakes.size, REQUIRED_TAKES))
+                        }
+                    }
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -81,7 +92,12 @@ internal fun RecordScreen(state: RecordState, onIntent: (RecordIntent) -> Unit) 
                         TakePhase.REVIEWING -> ReviewScreen(state, draft, step, onIntent)
                     }
                 }
-                step == FlowStep.Complete -> Action(stringResource(Res.string.save), { onIntent(RecordIntent.Save) })
+                overview -> TakesOverview(state, draft, onIntent)
+                step == FlowStep.Saving -> if (state.busy) {
+                    CircularProgressIndicator(Modifier.align(Alignment.CenterHorizontally))
+                } else {
+                    Action(stringResource(Res.string.retry), { onIntent(RecordIntent.Save) })
+                }
             }
         }
     }

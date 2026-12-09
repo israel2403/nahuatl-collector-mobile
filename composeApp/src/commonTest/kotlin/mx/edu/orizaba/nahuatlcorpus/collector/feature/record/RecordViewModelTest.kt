@@ -28,7 +28,9 @@ import mx.edu.orizaba.nahuatlcorpus.collector.feature.record.domain.*
 import mx.edu.orizaba.nahuatlcorpus.collector.platform.*
 import mx.edu.orizaba.nahuatlcorpus.shared.domain.Role
 import mx.edu.orizaba.nahuatlcorpus.shared.domain.TranslationState
+import mx.edu.orizaba.nahuatlcorpus.shared.dsp.Prosody
 import mx.edu.orizaba.nahuatlcorpus.shared.dsp.RecordingQuality
+import mx.edu.orizaba.nahuatlcorpus.shared.dsp.TakeVariation
 import mx.edu.orizaba.nahuatlcorpus.shared.jsonapi.Outcome
 import kotlin.test.*
 
@@ -81,6 +83,8 @@ class RecordViewModelTest {
     @Test
     fun completesThreeTakesAndShowsUploadStatus() = withFixture {
         ready()
+        send(RecordIntent.Save)
+        assertTrue(uploads.value.isEmpty())
         model.state.test {
             assertEquals(FlowStep.Take(1, TakePhase.READY), awaitItem().draft?.step)
             for (number in 1..3) {
@@ -89,7 +93,11 @@ class RecordViewModelTest {
                 send(RecordIntent.ConfirmTake)
                 expectMostRecentItem()
             }
-            assertEquals(3, model.state.value.saved?.confirmedTakes?.size)
+            assertEquals(FlowStep.Complete, persisted?.step)
+            assertNull(model.state.value.saved)
+            assertTrue(uploads.value.isEmpty())
+            send(RecordIntent.Save)
+            assertEquals(3, expectMostRecentItem().saved?.confirmedTakes?.size)
             assertNull(persisted)
             assertNull(model.state.value.publicCode)
             uploads.value = uploads.value.map { it.copy(state = SubmissionState.UPLOADING) } +
@@ -121,11 +129,11 @@ class RecordViewModelTest {
         send(RecordIntent.Back)
         assertEquals(FlowStep.ChoosingKind, persisted?.step)
         send(RecordIntent.ContinueKind, RecordIntent.ContinueMetadata, RecordIntent.Start, RecordIntent.Stop)
-        send(RecordIntent.RequestDeleteTake)
+        send(RecordIntent.RequestDeleteTake(1))
         assertEquals(RecordDialog.DELETE_TAKE, model.state.value.dialog)
         send(RecordIntent.DismissDialog)
         assertEquals(FlowStep.Take(1, TakePhase.REVIEWING), persisted?.step)
-        send(RecordIntent.RequestDeleteTake, RecordIntent.DeleteTake)
+        send(RecordIntent.RequestDeleteTake(1), RecordIntent.DeleteTake)
         assertEquals(FlowStep.Take(1, TakePhase.READY), persisted?.step)
         assertTrue(persisted?.takes.orEmpty().isEmpty())
     }
@@ -159,6 +167,44 @@ class RecordViewModelTest {
         assertTrue(persisted?.takes.orEmpty().isEmpty())
     }
 
+    @Test
+    fun overviewSwitchesPlaybackAndRecomputesWarningsAfterRetake() = withFixture {
+        ready()
+        repeat(2) { send(RecordIntent.Start, RecordIntent.Stop, RecordIntent.ConfirmTake) }
+        send(RecordIntent.OpenTakes, RecordIntent.Save)
+        assertTrue(uploads.value.isEmpty())
+        assertEquals(TakeVariation.TOO_SIMILAR, persisted?.takeVariation(2))
+        send(RecordIntent.PlayPause(1), RecordIntent.PlayPause(2))
+        assertEquals(listOf("1.wav", "stop", "2.wav"), playbackCalls)
+        assertEquals(2, model.state.value.playingTake)
+        send(RecordIntent.PlayPause(2))
+        assertNull(model.state.value.playingTake)
+        send(RecordIntent.RequestDeleteTake(1), RecordIntent.DeleteTake)
+        assertEquals(TakeVariation.UNKNOWN, persisted?.takeVariation(2))
+        assertEquals(FlowStep.Take(1, TakePhase.READY), persisted?.step)
+        restart()
+        send(RecordIntent.ContinueDraft)
+        prosody = prosody.copy(speechMs = 500)
+        send(RecordIntent.Start, RecordIntent.Stop, RecordIntent.ConfirmTake)
+        assertEquals(FlowStep.Take(3, TakePhase.READY), persisted?.step)
+        assertEquals(TakeVariation.DISTINCT, persisted?.takeVariation(2))
+    }
+
+    @Test
+    fun restartsAnExplicitSaveInterruptedWhileHandingOffAudio() = withFixture {
+        ready()
+        repeat(3) { send(RecordIntent.Start, RecordIntent.Stop, RecordIntent.ConfirmTake) }
+        queueGate = CompletableDeferred()
+        send(RecordIntent.Save)
+        assertEquals(FlowStep.Saving, persisted?.step)
+        assertTrue(uploads.value.isEmpty())
+        queueGate = null
+        restart()
+        assertNull(persisted)
+        assertEquals(3, model.state.value.saved?.confirmedTakes?.size)
+        assertEquals(1, uploads.value.size)
+    }
+
     private fun withFixture(block: suspend Fixture.() -> Unit) = runTest {
         Dispatchers.setMain(StandardTestDispatcher(testScheduler))
         val fixture = Fixture(this)
@@ -177,6 +223,9 @@ class RecordViewModelTest {
         var persisted: RecordingDraft? = null
         var writes = 0
         var saveGate: CompletableDeferred<Unit>? = null
+        var prosody = Prosody(900, 150.0, 1.0, 50)
+        var queueGate: CompletableDeferred<Unit>? = null
+        val playbackCalls = mutableListOf<String>()
         val uploads = MutableStateFlow<List<Submission>>(emptyList())
         lateinit var model: RecordViewModel
         private var owner = ViewModelStore()
@@ -203,11 +252,19 @@ class RecordViewModelTest {
         }
         private val player = object : AudioPlayer {
             override val positionMs = MutableStateFlow<Long?>(null)
-            override suspend fun play(filePath: String) { positionMs.value = 0 }
-            override fun stop() { positionMs.value = null }
+            override suspend fun play(filePath: String) {
+                assertNull(positionMs.value, "previous playback must be stopped before starting another take")
+                playbackCalls += filePath.substringAfterLast('/')
+                positionMs.value = 0
+            }
+            override fun stop() {
+                playbackCalls += "stop"
+                positionMs.value = null
+            }
         }
         private val queue = object : SubmissionQueue {
             override suspend fun enqueue(accountId: String, draft: RecordingDraft) {
+                queueGate?.await()
                 uploads.value = listOf(Submission(draft.contributionId, draft.metadata.nahuatlText, SubmissionState.QUEUED))
             }
             override fun submissions(accountId: String) = uploads
@@ -221,7 +278,7 @@ class RecordViewModelTest {
                 session, StubAuth(Outcome.Success(session)),
                 DraftRepository(store, files, { "draft-${++sequence}" }, { 1L }),
                 DemoCatalogRepository(listOf(CatalogItem("otros", "Otros")), listOf(CatalogItem("otra", "Otra"))),
-                recorder, TakeAnalyzer { TakeAnalysis(it, 1400, -6.0, false, quality) }, player,
+                recorder, TakeAnalyzer { TakeAnalysis(it, 1400, -6.0, false, quality, prosody) }, player,
                 DraftAudioPaths { _, id, take -> "$id/$take.wav" }, MicrophonePermission { true }, queue,
             )
             owner.put("record", model)

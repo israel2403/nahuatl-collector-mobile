@@ -130,10 +130,10 @@ internal fun ReviewScreen(state: RecordState, draft: RecordingDraft, step: FlowS
     }
     Panel(elevation = 1.dp) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-            val playing = state.positionMs != null
+            val playing = state.playingTake == step.number
             val label = stringResource(if (playing) Res.string.pause else Res.string.play)
             FilledIconButton(
-                onClick = { onIntent(RecordIntent.PlayPause) }, enabled = playable,
+                onClick = { onIntent(RecordIntent.PlayPause(step.number)) }, enabled = playable,
                 modifier = Modifier.size(64.dp), colors = IconButtonDefaults.filledIconButtonColors(
                     containerColor = TepetlColors.primary, contentColor = TepetlColors.onPrimary),
             ) {
@@ -181,24 +181,11 @@ internal fun ReviewScreen(state: RecordState, draft: RecordingDraft, step: FlowS
     if (duplicate != null) Problem(stringResource(Res.string.duplicate, duplicate.sameAs))
     Text(stringResource(Res.string.check_audio), Modifier.fillMaxWidth().padding(horizontal = 8.dp),
         style = MaterialTheme.typography.titleMedium, textAlign = TextAlign.Center)
-    if (draft.reviewVariation() == TakeVariation.TOO_SIMILAR) {
-        val warning = when (step.style) {
-            TakeStyle.SLOWER -> Res.string.take_slower_warning
-            TakeStyle.EXPRESSIVE -> Res.string.take_expressive_warning
-            else -> null
-        }
-        if (warning != null) Panel(TepetlColors.tertiaryFixed) {
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                SymbolIcon(Res.drawable.ms_tips_and_updates, size = 20, tint = TepetlColors.onTertiaryFixedVariant)
-                Text(stringResource(warning), color = TepetlColors.onTertiaryFixedVariant,
-                    style = MaterialTheme.typography.bodyMedium)
-            }
-        }
-    }
+    TakeWarning(step.style, draft.takeVariation(step.number))
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Action(stringResource(Res.string.confirm), { onIntent(RecordIntent.ConfirmTake) },
             enabled = playable && finished, symbol = Res.drawable.ms_check)
-        Action(stringResource(Res.string.delete_retry), { onIntent(RecordIntent.RequestDeleteTake) }, enabled = !state.busy,
+        Action(stringResource(Res.string.delete_retry), { onIntent(RecordIntent.RequestDeleteTake(step.number)) }, enabled = !state.busy,
             symbol = Res.drawable.ms_mic, color = TepetlColors.errorContainer, ink = TepetlColors.onErrorContainer)
         TextButton(onClick = { onIntent(RecordIntent.Back) }, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) {
             Text(stringResource(Res.string.cancel), style = MaterialTheme.typography.labelMedium, color = TepetlColors.onSurfaceVariant)
@@ -325,10 +312,11 @@ internal fun RecordModal(dialog: RecordDialog, state: RecordState, onIntent: (Re
             cancelIntent = RecordIntent.DismissDialog
         }
         RecordDialog.DELETE_TAKE -> {
-            title = stringResource(Res.string.delete_title)
-            text = stringResource(Res.string.delete_hint)
-            accept = stringResource(Res.string.delete)
-            cancel = stringResource(Res.string.keep)
+            val number = state.deletingTake ?: return
+            title = stringResource(Res.string.delete_number_title, number)
+            text = stringResource(Res.string.delete_number_hint)
+            accept = stringResource(Res.string.delete_take_accept)
+            cancel = stringResource(Res.string.cancel)
             acceptIntent = RecordIntent.DeleteTake
             cancelIntent = RecordIntent.DismissDialog
         }
@@ -392,7 +380,7 @@ private fun StopMark(label: String, size: Int, color: Color) {
     Box(Modifier.size(size.dp).background(color, MaterialTheme.shapes.small).semantics { contentDescription = label })
 }
 
-private fun clock(ms: Long): String {
+internal fun clock(ms: Long): String {
     val seconds = ms.coerceAtLeast(0) / 1000
     return "${(seconds / 60).toString().padStart(2, '0')}:${(seconds % 60).toString().padStart(2, '0')}"
 }
@@ -409,7 +397,7 @@ private fun categoryLabel(state: RecordState, draft: RecordingDraft): String =
     state.categories.firstOrNull { it.code == draft.metadata.categoryCode }?.label ?: kindLabel(draft.kind)
 
 @Composable
-private fun qualityText(quality: RecordingQuality) = stringResource(when (quality) {
+internal fun qualityText(quality: RecordingQuality) = stringResource(when (quality) {
     RecordingQuality.OPTIMAL -> Res.string.clear
     RecordingQuality.ACCEPTABLE -> Res.string.acceptable
     RecordingQuality.LOW_VOLUME -> Res.string.low_volume
@@ -437,4 +425,21 @@ private fun takeStyleInstruction(style: TakeStyle): String = stringResource(when
 private fun TakeInstruction(text: String) {
     Text(text, Modifier.fillMaxWidth(), style = MaterialTheme.typography.bodyMedium,
         color = TepetlColors.onSurfaceVariant, textAlign = TextAlign.Center)
+}
+
+@Composable
+internal fun TakeWarning(style: TakeStyle?, variation: TakeVariation) {
+    if (variation != TakeVariation.TOO_SIMILAR) return
+    val warning = when (style) {
+        TakeStyle.SLOWER -> Res.string.take_slower_warning
+        TakeStyle.EXPRESSIVE -> Res.string.take_expressive_warning
+        else -> return
+    }
+    Panel(TepetlColors.tertiaryFixed) {
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            SymbolIcon(Res.drawable.ms_tips_and_updates, size = 20, tint = TepetlColors.onTertiaryFixedVariant)
+            Text(stringResource(warning), color = TepetlColors.onTertiaryFixedVariant,
+                style = MaterialTheme.typography.bodyMedium)
+        }
+    }
 }
