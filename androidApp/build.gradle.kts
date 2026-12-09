@@ -14,6 +14,7 @@ android {
         targetSdk = libs.versions.android.targetSdk.get().toInt()
         versionCode = 1
         versionName = "0.1.0"
+        manifestPlaceholders["apiBaseUrl"] = "https://nahuatl-api.duckdns.org"
     }
     buildFeatures { compose = true }
     compileOptions {
@@ -21,6 +22,10 @@ android {
         targetCompatibility = JavaVersion.VERSION_17
     }
     buildTypes {
+        debug {
+            // Local stack: ./gradlew :androidApp:assembleDebug -Pcollector.apiBaseUrl=http://localhost:8088 (after adb reverse tcp:8088 tcp:8088)
+            providers.gradleProperty("collector.apiBaseUrl").orNull?.let { manifestPlaceholders["apiBaseUrl"] = it }
+        }
         release {
             isMinifyEnabled = true
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"))

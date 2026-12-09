@@ -1,0 +1,129 @@
+package mx.edu.orizaba.nahuatlcorpus.collector.platform
+
+import android.content.Context
+import android.content.pm.PackageManager
+import android.os.Build
+import io.ktor.client.HttpClient
+import io.ktor.client.engine.okhttp.OkHttp
+import io.ktor.client.plugins.HttpTimeout
+import java.io.File
+import java.nio.file.Files
+import java.nio.file.StandardCopyOption.ATOMIC_MOVE
+import java.nio.file.StandardCopyOption.REPLACE_EXISTING
+import kotlin.time.Clock
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.filterNotNull
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import mx.edu.orizaba.nahuatlcorpus.collector.data.auth.RemoteAuthRepository
+import mx.edu.orizaba.nahuatlcorpus.collector.data.catalog.RemoteCatalogRepository
+import mx.edu.orizaba.nahuatlcorpus.collector.data.draft.DraftFiles
+import mx.edu.orizaba.nahuatlcorpus.collector.data.local.CollectorDatabase
+import mx.edu.orizaba.nahuatlcorpus.collector.data.local.createCollectorDatabase
+import mx.edu.orizaba.nahuatlcorpus.collector.data.remote.AuthorizedApi
+import mx.edu.orizaba.nahuatlcorpus.collector.data.remote.JsonApiHttp
+import mx.edu.orizaba.nahuatlcorpus.collector.data.upload.ContributionUploader
+import mx.edu.orizaba.nahuatlcorpus.collector.data.upload.PersistentSubmissionQueue
+import mx.edu.orizaba.nahuatlcorpus.collector.data.upload.SubmissionFiles
+import mx.edu.orizaba.nahuatlcorpus.collector.feature.record.domain.RecordingDraft
+
+/**
+ * Process-wide services. The upload worker runs without any screen, so the session, database and
+ * queue live here rather than in the screen's Koin container (which binds these same instances).
+ */
+internal class CollectorServices private constructor(context: Context) {
+    private val app = context.applicationContext
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+    private val now = { Clock.System.now() }
+
+    val database: CollectorDatabase = createCollectorDatabase(app)
+    val files = AndroidFiles(app)
+
+    private val client = HttpClient(OkHttp) {
+        expectSuccess = false
+        install(HttpTimeout) {
+            connectTimeoutMillis = 15_000
+            requestTimeoutMillis = 120_000
+            socketTimeoutMillis = 60_000
+        }
+    }
+    private val http = JsonApiHttp(client, apiBaseUrl(app))
+
+    val auth = RemoteAuthRepository(http, KeystoreTokenStore(app), Dispatchers.IO, now)
+    private val api = AuthorizedApi(http, auth)
+
+    val catalog = RemoteCatalogRepository(api, database.catalogCacheDao(), { now().toEpochMilliseconds() })
+
+    val queue = PersistentSubmissionQueue(
+        dao = database.submissionDao(),
+        files = files,
+        scheduler = WorkManagerUploadScheduler(app),
+        uploader = ContributionUploader(api, Dispatchers.IO, "Android ${Build.VERSION.RELEASE}; ${Build.MANUFACTURER} ${Build.MODEL}"),
+        signedInAccount = { auth.accountId },
+        nowMs = { now().toEpochMilliseconds() },
+    )
+
+    init {
+        // Whenever someone is signed in (app start or login), their unfinished uploads go back in line.
+        scope.launch {
+            auth.session.map { it?.accountId }.distinctUntilChanged().filterNotNull().collect { queue.resume(it) }
+        }
+    }
+
+    companion object {
+        @Volatile
+        private var instance: CollectorServices? = null
+
+        fun get(context: Context): CollectorServices =
+            instance ?: synchronized(this) { instance ?: CollectorServices(context).also { instance = it } }
+
+        private fun apiBaseUrl(context: Context): String {
+            val info = context.packageManager.getApplicationInfo(context.packageName, PackageManager.GET_META_DATA)
+            return requireNotNull(info.metaData?.getString("mx.edu.orizaba.nahuatlcorpus.collector.API_BASE_URL")) {
+                "API_BASE_URL meta-data is missing from the app manifest"
+            }
+        }
+    }
+}
+
+/** Draft audio under `drafts/`, queued audio under `recordings/`; both in private app storage. */
+internal class AndroidFiles(context: Context) : DraftFiles, DraftAudioPaths, SubmissionFiles {
+    private val root = context.filesDir
+
+    override fun takeFile(accountId: String, contributionId: String, takeNumber: Int): String =
+        File(root, "drafts/$accountId/$contributionId/take-$takeNumber.wav").absolutePath
+
+    override suspend fun delete(paths: Set<String>) = withContext(Dispatchers.IO) {
+        paths.forEach { Files.deleteIfExists(File(it).toPath()) }
+    }
+
+    override suspend fun deleteAllExcept(accountId: String, keep: Set<String>) = withContext(Dispatchers.IO) {
+        File(root, "drafts/$accountId").walkBottomUp().forEach { file ->
+            if (file.isFile && file.absolutePath !in keep) Files.deleteIfExists(file.toPath())
+            if (file.isDirectory && file.list().orEmpty().isEmpty()) file.delete()
+        }
+    }
+
+    override suspend fun archive(accountId: String, draft: RecordingDraft): RecordingDraft = withContext(Dispatchers.IO) {
+        val directory = recordings(accountId, draft.contributionId)
+        Files.createDirectories(directory.toPath())
+        val moved = draft.confirmedTakes.associate { take ->
+            val target = File(directory, "take-${take.number}.wav")
+            val source = File(take.filePath)
+            // Retried archive after a crash: the file may already be in place.
+            if (source.isFile) Files.move(source.toPath(), target.toPath(), ATOMIC_MOVE, REPLACE_EXISTING)
+            take.number to take.copy(filePath = target.absolutePath)
+        }
+        draft.copy(takes = moved)
+    }
+
+    override suspend fun release(accountId: String, contributionId: String) {
+        withContext(Dispatchers.IO) { recordings(accountId, contributionId).deleteRecursively() }
+    }
+
+    private fun recordings(accountId: String, contributionId: String) = File(root, "recordings/$accountId/$contributionId")
+}

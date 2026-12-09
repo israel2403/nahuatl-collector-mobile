@@ -50,6 +50,7 @@ kotlin {
             implementation(libs.lifecycle.runtime.compose)
             implementation(libs.navigation.compose)
             implementation(libs.kermit)
+            implementation(libs.ktor.client.core)
         }
         androidMain.dependencies {
             implementation(libs.androidx.activity.compose)
@@ -57,6 +58,10 @@ kotlin {
             implementation(libs.androidx.lifecycle.process)
             implementation(libs.media3.exoplayer)
             implementation(libs.work.runtime)
+            implementation(libs.ktor.client.okhttp)
+        }
+        iosMain.dependencies {
+            implementation(libs.ktor.client.darwin)
         }
         named("androidHostTest") {
             dependencies {
@@ -71,6 +76,7 @@ kotlin {
             implementation(libs.kotest.assertions)
             implementation(libs.kotlinx.coroutines.test)
             implementation(libs.turbine)
+            implementation(libs.ktor.client.mock)
         }
     }
 }

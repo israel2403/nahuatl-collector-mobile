@@ -1,7 +1,10 @@
 package mx.edu.orizaba.nahuatlcorpus.collector.data.local
 
+import androidx.room3.AutoMigration
 import androidx.room3.ConstructedBy
 import androidx.room3.Dao
+import androidx.room3.Insert
+import androidx.room3.OnConflictStrategy
 import androidx.room3.Database
 import androidx.room3.Entity
 import androidx.room3.PrimaryKey
@@ -9,6 +12,7 @@ import androidx.room3.Query
 import androidx.room3.RoomDatabase
 import androidx.room3.RoomDatabaseConstructor
 import androidx.room3.Upsert
+import kotlinx.coroutines.flow.Flow
 
 /** One draft per account; the draft itself is a versioned JSON snapshot (see DraftCodec). */
 @Entity(tableName = "drafts")
@@ -32,10 +36,70 @@ interface DraftDao {
     suspend fun delete(accountId: String)
 }
 
-@Database(entities = [DraftEntity::class], version = 1, exportSchema = true)
+/** A saved contribution waiting for, or done with, upload. The draft is a DraftCodec snapshot. */
+@Entity(tableName = "submissions")
+data class SubmissionEntity(
+    @PrimaryKey val contributionId: String,
+    val accountId: String,
+    val nahuatlText: String,
+    val state: String,
+    val publicCode: String?,
+    /** Error code name when the server refused the contribution for good. */
+    val problem: String?,
+    val schemaVersion: Int,
+    val snapshot: String,
+    val createdAt: Long,
+)
+
+@Dao
+interface SubmissionDao {
+    @Insert(onConflict = OnConflictStrategy.IGNORE)
+    suspend fun insert(entity: SubmissionEntity): Long
+
+    @Query("SELECT * FROM submissions WHERE contributionId = :contributionId")
+    suspend fun find(contributionId: String): SubmissionEntity?
+
+    @Query("SELECT * FROM submissions WHERE accountId = :accountId ORDER BY createdAt")
+    fun observe(accountId: String): Flow<List<SubmissionEntity>>
+
+    @Query("SELECT contributionId FROM submissions WHERE accountId = :accountId AND state IN ('QUEUED', 'UPLOADING')")
+    suspend fun pending(accountId: String): List<String>
+
+    @Query("UPDATE submissions SET state = :state, publicCode = :publicCode, problem = :problem WHERE contributionId = :contributionId")
+    suspend fun update(contributionId: String, state: String, publicCode: String?, problem: String?)
+}
+
+/** Last catalog response, for offline use and conditional requests. */
+@Entity(tableName = "catalog_cache")
+data class CatalogCacheEntity(
+    @PrimaryKey val kind: String,
+    val etag: String?,
+    val body: String,
+    val fetchedAt: Long,
+)
+
+@Dao
+interface CatalogCacheDao {
+    @Query("SELECT * FROM catalog_cache WHERE kind = :kind")
+    suspend fun find(kind: String): CatalogCacheEntity?
+
+    @Upsert
+    suspend fun upsert(entity: CatalogCacheEntity)
+}
+
+@Database(
+    entities = [DraftEntity::class, SubmissionEntity::class, CatalogCacheEntity::class],
+    version = 2,
+    exportSchema = true,
+    autoMigrations = [AutoMigration(from = 1, to = 2)],
+)
 @ConstructedBy(CollectorDatabaseConstructor::class)
 abstract class CollectorDatabase : RoomDatabase() {
     abstract fun draftDao(): DraftDao
+
+    abstract fun submissionDao(): SubmissionDao
+
+    abstract fun catalogCacheDao(): CatalogCacheDao
 
     companion object {
         const val FILE_NAME: String = "collector.db"
