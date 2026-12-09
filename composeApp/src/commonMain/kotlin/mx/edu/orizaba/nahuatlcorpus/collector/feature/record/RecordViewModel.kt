@@ -60,6 +60,7 @@ data class RecordState(
     val flowError: FlowError? = null,
     val problem: RecordProblem? = null,
     val submission: SubmissionState = SubmissionState.QUEUED,
+    val publicCode: String? = null,
     val hasPendingSubmissions: Boolean = false,
 )
 
@@ -142,9 +143,10 @@ class RecordViewModel(
             queue.submissions(account).collect { values ->
                 submissions = values
                 mutableState.update { current ->
+                    val submitted = values.firstOrNull { it.contributionId == current.saved?.contributionId }
                     current.copy(
-                        submission = values.firstOrNull { it.contributionId == current.saved?.contributionId }?.state
-                            ?: SubmissionState.QUEUED,
+                        submission = submitted?.state ?: SubmissionState.QUEUED,
+                        publicCode = submitted?.publicCode,
                         hasPendingSubmissions = values.any { it.state != SubmissionState.SUBMITTED },
                     )
                 }
@@ -416,15 +418,17 @@ class RecordViewModel(
         if (draft.step != FlowStep.Complete) return
         queue.enqueue(account, draft)
         drafts.discard(account, draft, keepFiles = true)
-        val status = submissions.firstOrNull { it.contributionId == draft.contributionId }?.state
-            ?: SubmissionState.QUEUED
-        mutableState.update { it.copy(saved = draft, draft = null, submission = status, problem = null) }
+        val submitted = submissions.firstOrNull { it.contributionId == draft.contributionId }
+        mutableState.update {
+            it.copy(saved = draft, draft = null, submission = submitted?.state ?: SubmissionState.QUEUED,
+                publicCode = submitted?.publicCode, problem = null)
+        }
     }
 
     private suspend fun newDraft() {
         val replacement = drafts.start(account)
         mutableState.update {
-            it.copy(draft = replacement, saved = null, chosenKind = ContributionKind.WORD,
+            it.copy(draft = replacement, saved = null, publicCode = null, chosenKind = ContributionKind.WORD,
                 dialog = null, problem = null, flowError = null)
         }
     }

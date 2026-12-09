@@ -24,6 +24,7 @@ import mx.edu.orizaba.nahuatlcorpus.collector.core.theme.TepetlColors
 import mx.edu.orizaba.nahuatlcorpus.collector.data.upload.SubmissionState
 import mx.edu.orizaba.nahuatlcorpus.collector.feature.record.domain.*
 import mx.edu.orizaba.nahuatlcorpus.collector.generated.resources.*
+import mx.edu.orizaba.nahuatlcorpus.shared.domain.REQUIRED_TAKES
 import mx.edu.orizaba.nahuatlcorpus.shared.dsp.RecordingQuality
 import org.jetbrains.compose.resources.DrawableResource
 import org.jetbrains.compose.resources.stringResource
@@ -40,9 +41,11 @@ internal fun ReadyScreen(state: RecordState, draft: RecordingDraft, onIntent: (R
                 style = MaterialTheme.typography.labelSmall, color = TepetlColors.onSurfaceVariant, textAlign = TextAlign.Center)
             Text(draft.metadata.nahuatlText, Modifier.fillMaxWidth(), style = MaterialTheme.typography.headlineMedium,
                 textAlign = TextAlign.Center)
+            Box(Modifier.align(Alignment.CenterHorizontally).padding(top = 4.dp)) {
+                Pill(stringResource(Res.string.ready), TepetlColors.primaryFixed, TepetlColors.onPrimaryFixed,
+                    dot = TepetlColors.primary)
+            }
         }
-        Pill(stringResource(Res.string.ready), TepetlColors.primaryFixed, TepetlColors.onPrimaryFixed,
-            dot = TepetlColors.primary)
     }
     Panel(TepetlColors.surfaceContainerLow, padding = 24.dp) {
         Wave(emptyList(), Modifier.padding(vertical = 8.dp))
@@ -222,7 +225,8 @@ internal fun SavedScreen(state: RecordState, onIntent: (RecordIntent) -> Unit) {
             Column(Modifier.weight(1f)) {
                 Text(stringResource(Res.string.identifier).uppercase(), style = MaterialTheme.typography.labelSmall,
                     color = TepetlColors.onSurfaceVariant)
-                Text(saved.contributionId, style = MaterialTheme.typography.titleMedium)
+                Text(state.publicCode?.takeIf { it.isNotBlank() } ?: stringResource(Res.string.identifier_pending),
+                    style = MaterialTheme.typography.titleMedium)
             }
             Pill(status, if (sent) TepetlColors.secondaryContainer else TepetlColors.tertiaryFixed,
                 if (sent) TepetlColors.onSecondaryContainer else TepetlColors.onTertiaryFixedVariant,
@@ -285,7 +289,10 @@ internal fun RecordModal(dialog: RecordDialog, state: RecordState, onIntent: (Re
     when (dialog) {
         RecordDialog.RESUME -> {
             title = stringResource(Res.string.resume_title)
-            text = stringResource(Res.string.resume_hint, state.draft?.confirmedTakes?.size ?: 0)
+            val name = state.draft?.metadata?.nahuatlText?.trim().orEmpty()
+            val confirmed = state.draft?.confirmedTakes?.size ?: 0
+            text = if (name.isEmpty()) stringResource(Res.string.resume_hint_unnamed, confirmed, REQUIRED_TAKES)
+                else stringResource(Res.string.resume_hint_named, name, confirmed, REQUIRED_TAKES)
             accept = stringResource(Res.string.continue_button)
             cancel = stringResource(Res.string.discard)
             acceptIntent = RecordIntent.ContinueDraft

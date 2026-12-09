@@ -66,7 +66,8 @@
     <string name="keep">Cancelar</string>
     <string name="delete">Eliminar y regrabar</string>
     <string name="resume_title">Grabación pendiente</string>
-    <string name="resume_hint">Tienes un borrador con %1$d tomas confirmadas. ¿Quieres continuar?</string>
+    <string name="resume_hint_named">Tienes un borrador de «%1$s» con %2$d de %3$d tomas confirmadas.</string>
+    <string name="resume_hint_unnamed">Tienes un borrador sin texto con %1$d de %2$d tomas confirmadas.</string>
     <string name="discard">Descartar</string>
     <string name="discard_title">¿Descartar borrador?</string>
     <string name="discard_hint">Se eliminarán el borrador y las tomas que contiene.</string>
@@ -119,6 +120,7 @@
     <string name="local_capture">Captura sin conexión</string>
     <string name="registered_term">Término registrado</string>
     <string name="term_chip">%1$s • %2$s</string>
+    <string name="identifier_pending">Se asignará al sincronizar</string>
     <string name="identifier">Identificador</string>
     <string name="sync">Sincronización</string>
     <string name="acceptable">Aceptable</string>

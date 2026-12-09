@@ -91,9 +91,25 @@ class RecordViewModelTest {
             }
             assertEquals(3, model.state.value.saved?.confirmedTakes?.size)
             assertNull(persisted)
-            uploads.value = uploads.value.map { it.copy(state = SubmissionState.SUBMITTED) }
+            assertNull(model.state.value.publicCode)
+            uploads.value = uploads.value.map { it.copy(state = SubmissionState.UPLOADING) } +
+                Submission("another-draft", "atl", SubmissionState.SUBMITTED, publicCode = "REG-000014")
             drain()
-            assertEquals(SubmissionState.SUBMITTED, expectMostRecentItem().submission)
+            val uploading = expectMostRecentItem()
+            assertEquals(SubmissionState.UPLOADING, uploading.submission)
+            assertNull(uploading.publicCode)
+
+            uploads.value = uploads.value.map {
+                if (it.contributionId == model.state.value.saved?.contributionId)
+                    it.copy(state = SubmissionState.SUBMITTED, publicCode = "REG-000015")
+                else it
+            }
+            drain()
+            val submitted = expectMostRecentItem()
+            assertEquals(SubmissionState.SUBMITTED, submitted.submission)
+            assertEquals("REG-000015", submitted.publicCode)
+            send(RecordIntent.Another)
+            assertNull(expectMostRecentItem().publicCode)
         }
     }
 

@@ -6,7 +6,13 @@ import mx.edu.orizaba.nahuatlcorpus.collector.feature.record.domain.RecordingDra
 /** Upload state of a saved contribution. */
 enum class SubmissionState { QUEUED, UPLOADING, SUBMITTED, NEEDS_ATTENTION }
 
-data class Submission(val contributionId: String, val nahuatlText: String, val state: SubmissionState)
+data class Submission(
+    val contributionId: String,
+    val nahuatlText: String,
+    val state: SubmissionState,
+    /** The recording service's contribution resource attribute, once available. */
+    val publicCode: String? = null,
+)
 
 /**
  * Background upload of completed drafts (create → 3 takes → submit, idempotent, retried with backoff,
