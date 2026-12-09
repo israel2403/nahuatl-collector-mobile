@@ -2,6 +2,7 @@ package mx.edu.orizaba.nahuatlcorpus.collector.platform
 
 import android.content.Context
 import android.os.Build
+import androidx.concurrent.futures.await
 import androidx.work.BackoffPolicy
 import androidx.work.Constraints
 import androidx.work.CoroutineWorker
@@ -9,10 +10,16 @@ import androidx.work.ExistingWorkPolicy
 import androidx.work.NetworkType
 import androidx.work.OneTimeWorkRequestBuilder
 import androidx.work.OutOfQuotaPolicy
+import androidx.work.WorkInfo
 import androidx.work.WorkManager
 import androidx.work.WorkerParameters
+import androidx.work.await
 import androidx.work.workDataOf
 import java.util.concurrent.TimeUnit
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
 import mx.edu.orizaba.nahuatlcorpus.collector.data.upload.ProcessResult
 import mx.edu.orizaba.nahuatlcorpus.collector.data.upload.UploadScheduler
 
@@ -20,9 +27,14 @@ import mx.edu.orizaba.nahuatlcorpus.collector.data.upload.UploadScheduler
 class UploadWorker(context: Context, parameters: WorkerParameters) : CoroutineWorker(context, parameters) {
     override suspend fun doWork(): Result {
         val id = inputData.getString(KEY_CONTRIBUTION) ?: return Result.failure()
-        return when (CollectorServices.get(applicationContext).queue.process(id)) {
-            ProcessResult.DONE -> Result.success()
-            ProcessResult.RETRY -> Result.retry()
+        if (!uploadStateLock.withLock { activeUploads.add(id) }) return Result.retry()
+        return try {
+            when (CollectorServices.get(applicationContext).queue.process(id)) {
+                ProcessResult.DONE -> Result.success()
+                ProcessResult.RETRY -> Result.retry()
+            }
+        } finally {
+            withContext(NonCancellable) { uploadStateLock.withLock { activeUploads.remove(id) } }
         }
     }
 
@@ -31,20 +43,50 @@ class UploadWorker(context: Context, parameters: WorkerParameters) : CoroutineWo
     }
 }
 
+// If WorkManager starts a worker between the state lookup and replacement, the worker
+// waits here before touching the queue or the server.
+private val uploadStateLock = Mutex()
+private val activeUploads = mutableSetOf<String>()
+
+internal fun policyFor(state: WorkInfo.State?): ExistingWorkPolicy =
+    if (state == WorkInfo.State.RUNNING) ExistingWorkPolicy.KEEP else ExistingWorkPolicy.REPLACE
+
 internal class WorkManagerUploadScheduler(private val context: Context) : UploadScheduler {
-    override fun schedule(contributionId: String) = enqueue(contributionId, expedited = false)
+    override fun schedule(contributionId: String) {
+        WorkManager.getInstance(context).enqueueUniqueWork(
+            workName(contributionId), ExistingWorkPolicy.KEEP, request(contributionId, expedited = false),
+        )
+    }
 
-    override fun scheduleNow(contributionId: String) = enqueue(contributionId, expedited = true)
+    override suspend fun scheduleNow(contributionId: String) {
+        uploadStateLock.withLock {
+            if (contributionId in activeUploads) return
+            val manager = WorkManager.getInstance(context)
+            val name = workName(contributionId)
+            val states = manager.getWorkInfosForUniqueWork(name).await()
+            // Unique work can include historical attempts. Any RUNNING entry takes precedence.
+            val state = states.firstOrNull { it.state == WorkInfo.State.RUNNING }?.state ?: states.firstOrNull()?.state
+            val policy = policyFor(state)
+            if (policy == ExistingWorkPolicy.REPLACE) {
+                withContext(NonCancellable) {
+                    manager.enqueueUniqueWork(name, policy, request(contributionId, expedited = true)).await()
+                }
+            }
+        }
+    }
 
-    private fun enqueue(contributionId: String, expedited: Boolean) {
-        val request = OneTimeWorkRequestBuilder<UploadWorker>()
+    private fun workName(contributionId: String) = "upload-$contributionId"
+
+    private fun request(contributionId: String, expedited: Boolean) =
+        OneTimeWorkRequestBuilder<UploadWorker>()
             .setConstraints(Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build())
             .setBackoffCriteria(BackoffPolicy.EXPONENTIAL, 30, TimeUnit.SECONDS)
             .setInputData(workDataOf(UploadWorker.KEY_CONTRIBUTION to contributionId))
             .addTag("upload")
-            .apply { if (expedited && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) setExpedited(OutOfQuotaPolicy.RUN_AS_NON_EXPEDITED_WORK_REQUEST) }
+            .apply {
+                if (expedited && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                    setExpedited(OutOfQuotaPolicy.RUN_AS_NON_EXPEDITED_WORK_REQUEST)
+                }
+            }
             .build()
-        // KEEP: an attempt already waiting (or backing off) for this contribution is enough.
-        WorkManager.getInstance(context).enqueueUniqueWork("upload-$contributionId", ExistingWorkPolicy.KEEP, request)
-    }
 }

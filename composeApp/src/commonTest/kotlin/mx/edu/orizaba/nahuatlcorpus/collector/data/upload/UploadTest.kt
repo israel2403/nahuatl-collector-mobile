@@ -217,7 +217,7 @@ class UploadTest {
             },
             object : UploadScheduler {
                 override fun schedule(contributionId: String) = Unit
-                override fun scheduleNow(contributionId: String) { scheduled += contributionId }
+                override suspend fun scheduleNow(contributionId: String) { scheduled += contributionId }
             },
             uploader, { auth.accountId }, { 0 },
         )

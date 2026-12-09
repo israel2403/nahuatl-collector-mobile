@@ -14,7 +14,7 @@ import mx.edu.orizaba.nahuatlcorpus.collector.feature.record.domain.RecordingDra
 /** Runs [PersistentSubmissionQueue.process] in the background (Android: WorkManager), retrying with backoff. */
 interface UploadScheduler {
     fun schedule(contributionId: String)
-    fun scheduleNow(contributionId: String) = schedule(contributionId)
+    suspend fun scheduleNow(contributionId: String) = schedule(contributionId)
 }
 
 /** Owns the audio of queued contributions, outside the draft folder that new drafts clean up. */
@@ -78,7 +78,7 @@ class PersistentSubmissionQueue(
                 row.contributionId
             }
         }
-        ids.forEach(scheduler::scheduleNow)
+        for (id in ids) scheduler.scheduleNow(id)
     }
 
     private fun SubmissionEntity.toSubmission() =
