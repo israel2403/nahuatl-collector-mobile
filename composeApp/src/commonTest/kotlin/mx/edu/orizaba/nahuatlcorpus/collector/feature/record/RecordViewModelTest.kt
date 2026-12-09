@@ -2,6 +2,7 @@ package mx.edu.orizaba.nahuatlcorpus.collector.feature.record
 
 import androidx.lifecycle.ViewModelStore
 import app.cash.turbine.test
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -49,6 +50,22 @@ class RecordViewModelTest {
         elapse(1)
         assertEquals(text, persisted?.metadata?.nahuatlText)
         assertEquals(writesBefore + 1, writes)
+    }
+
+    @Test
+    fun slowDraftSaveDoesNotReplaceNewerInput() = withFixture {
+        send(RecordIntent.ContinueKind)
+        val firstWrite = CompletableDeferred<Unit>()
+        saveGate = firstWrite
+        send(RecordIntent.Edit(MetadataField.NAHUATL, "Tle"))
+        elapse(300)
+        send(RecordIntent.Edit(MetadataField.NAHUATL, "Tletl"))
+        firstWrite.complete(Unit)
+        drain()
+        assertEquals("Tle", persisted?.metadata?.nahuatlText)
+        assertEquals("Tletl", model.state.value.draft?.metadata?.nahuatlText)
+        elapse(300)
+        assertEquals("Tletl", persisted?.metadata?.nahuatlText)
     }
 
     @Test
@@ -143,13 +160,18 @@ class RecordViewModelTest {
         var quality = RecordingQuality.OPTIMAL
         var persisted: RecordingDraft? = null
         var writes = 0
+        var saveGate: CompletableDeferred<Unit>? = null
         val uploads = MutableStateFlow<List<Submission>>(emptyList())
         lateinit var model: RecordViewModel
         private var owner = ViewModelStore()
         private var sequence = 0
         private val store = object : DraftStore {
             override suspend fun load(accountId: String) = persisted
-            override suspend fun save(accountId: String, draft: RecordingDraft) { writes++; persisted = draft }
+            override suspend fun save(accountId: String, draft: RecordingDraft) {
+                saveGate?.await()
+                writes++
+                persisted = draft
+            }
             override suspend fun delete(accountId: String) { persisted = null }
         }
         private val files = object : DraftFiles {

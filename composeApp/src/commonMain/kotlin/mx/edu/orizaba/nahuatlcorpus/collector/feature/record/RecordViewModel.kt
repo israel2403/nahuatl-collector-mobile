@@ -191,9 +191,9 @@ class RecordViewModel(
             is RecordIntent.SelectKind -> mutableState.update { it.copy(chosenKind = intent.kind) }
             RecordIntent.ContinueKind -> apply(FlowEvent.KindChosen(current.chosenKind))
             is RecordIntent.Edit, is RecordIntent.Translation -> Unit // Applied synchronously by onIntent.
-            RecordIntent.ContinueMetadata -> leaveMetadata {
+            RecordIntent.ContinueMetadata -> {
                 messages.trySend(RecordEffect.HideKeyboard)
-                apply(FlowEvent.MetadataConfirmed)
+                leaveMetadata { apply(FlowEvent.MetadataConfirmed) }
             }
             RecordIntent.Start -> start()
             RecordIntent.Stop -> finish()
@@ -319,12 +319,18 @@ class RecordViewModel(
     }
 
     private suspend fun leaveMetadata(action: suspend () -> Unit) {
+        if (state.value.draft?.step != FlowStep.EditingMetadata) {
+            action()
+            return
+        }
         leavingMetadata = true
+        mutableState.update { it.copy(busy = true) }
         try {
             persistMetadata()
             action()
         } finally {
             leavingMetadata = false
+            mutableState.update { it.copy(busy = false) }
         }
     }
 

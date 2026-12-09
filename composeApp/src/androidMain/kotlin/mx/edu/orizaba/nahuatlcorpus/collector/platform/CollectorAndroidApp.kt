@@ -35,7 +35,7 @@ import org.koin.dsl.module
 
 /** Android composition root. The screen module uses simulated audio until platform adapters are wired. */
 @Composable
-fun CollectorAndroidApp() {
+fun CollectorAndroidApp(onExit: () -> Unit) {
     val context = LocalContext.current.applicationContext
     val owner = viewModel<CollectorContainer> { CollectorContainer() }
     val launcher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {
@@ -66,7 +66,7 @@ fun CollectorAndroidApp() {
     }
     val modules = collectorModules(platform)
     val container = remember(owner) { owner.container(modules) }
-    App(container) { onBack -> BackHandler(onBack = onBack) }
+    App(container, onExit) { onBack -> BackHandler(onBack = onBack) }
 }
 
 private class CollectorContainer : ViewModel() {

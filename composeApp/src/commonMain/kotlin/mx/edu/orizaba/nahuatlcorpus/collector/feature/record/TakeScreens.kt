@@ -3,6 +3,10 @@ package mx.edu.orizaba.nahuatlcorpus.collector.feature.record
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.graphics.Color
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
@@ -11,69 +15,91 @@ import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import mx.edu.orizaba.nahuatlcorpus.collector.core.components.*
 import mx.edu.orizaba.nahuatlcorpus.collector.core.theme.TepetlColors
 import mx.edu.orizaba.nahuatlcorpus.collector.data.upload.SubmissionState
 import mx.edu.orizaba.nahuatlcorpus.collector.feature.record.domain.*
 import mx.edu.orizaba.nahuatlcorpus.collector.generated.resources.*
 import mx.edu.orizaba.nahuatlcorpus.shared.dsp.RecordingQuality
+import org.jetbrains.compose.resources.DrawableResource
 import org.jetbrains.compose.resources.stringResource
 
 private const val LIMIT_MS = 30_000L
 
 @Composable
 internal fun ReadyScreen(state: RecordState, draft: RecordingDraft, onIntent: (RecordIntent) -> Unit) {
-    Term(state, draft)
-    Panel {
-        Text(stringResource(Res.string.transcription), style = MaterialTheme.typography.labelLarge)
-        Text(draft.metadata.nahuatlText, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
-        if (draft.metadata.spanishText.isNotBlank()) Text(draft.metadata.spanishText)
+    Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Term(state, draft)
+        Panel(padding = 24.dp, spacing = 4.dp, elevation = 1.dp) {
+            Text(stringResource(Res.string.transcription).uppercase(), Modifier.fillMaxWidth(),
+                style = MaterialTheme.typography.labelSmall, color = TepetlColors.onSurfaceVariant, textAlign = TextAlign.Center)
+            Text(draft.metadata.nahuatlText, Modifier.fillMaxWidth(), style = MaterialTheme.typography.headlineMedium,
+                textAlign = TextAlign.Center)
+        }
+        Pill(stringResource(Res.string.ready), TepetlColors.primaryFixed, TepetlColors.onPrimaryFixed,
+            dot = TepetlColors.primary)
     }
-    Panel(TepetlColors.surfaceContainerLow) {
-        Box(Modifier.align(Alignment.CenterHorizontally)) { Pill(stringResource(Res.string.ready)) }
-        Wave(emptyList(), active = false)
-        Timer(0, LIMIT_MS, Modifier.align(Alignment.CenterHorizontally))
+    Panel(TepetlColors.surfaceContainerLow, padding = 24.dp) {
+        Wave(emptyList(), Modifier.padding(vertical = 8.dp))
+        Row(Modifier.align(Alignment.CenterHorizontally), verticalAlignment = Alignment.Bottom,
+            horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+            Text(clock(0), style = MaterialTheme.typography.headlineMedium.copy(fontFeatureSettings = "tnum"))
+            Text(stringResource(Res.string.remaining_time, clock(LIMIT_MS)),
+                style = MaterialTheme.typography.titleMedium.copy(fontFeatureSettings = "tnum"), color = TepetlColors.onSurfaceVariant)
+        }
     }
-    BigAudioButton(stringResource(Res.string.start), Symbol.MIC, ready = true, enabled = !state.busy) {
-        onIntent(RecordIntent.Start)
-    }
+    BigAudioButton(stringResource(Res.string.start), ready = true, enabled = !state.busy) { onIntent(RecordIntent.Start) }
 }
 
 @Composable
 internal fun RecordingScreen(state: RecordState, draft: RecordingDraft, onIntent: (RecordIntent) -> Unit) {
-    Term(state, draft)
-    Title(draft.metadata.nahuatlText,
-        stringResource(if (state.elapsedMs < 500) Res.string.room_tone else Res.string.speak))
-    Panel {
+    Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Term(state, draft)
+        Text(draft.metadata.nahuatlText, style = MaterialTheme.typography.headlineMedium, textAlign = TextAlign.Center)
+        Text(stringResource(if (state.elapsedMs < 500) Res.string.room_tone else Res.string.speak),
+            style = MaterialTheme.typography.bodyMedium, color = TepetlColors.onSurfaceVariant, textAlign = TextAlign.Center)
+    }
+    Panel(padding = 24.dp, spacing = 24.dp, elevation = 1.dp) {
         Box(Modifier.align(Alignment.CenterHorizontally)) {
-            Pill(stringResource(Res.string.recording), TepetlColors.errorContainer, TepetlColors.onErrorContainer)
+            Pill(stringResource(Res.string.recording), TepetlColors.errorContainer, TepetlColors.onErrorContainer,
+                dot = TepetlColors.error)
         }
-        Wave(state.levels, active = true,
-            modifier = Modifier.background(TepetlColors.surfaceContainerLow, MaterialTheme.shapes.medium))
-        Timer(state.elapsedMs, LIMIT_MS, Modifier.align(Alignment.CenterHorizontally))
-        val announced = state.elapsedMs / 10_000L * 10_000L
-        if (announced > 0) {
-            val description = stringResource(Res.string.timer, clock(announced), clock(LIMIT_MS))
-            Spacer(Modifier.size(1.dp).semantics {
-                liveRegion = LiveRegionMode.Polite
-                contentDescription = description
-            })
+        Wave(state.levels, Modifier.background(TepetlColors.surfaceContainerLow, MaterialTheme.shapes.extraLarge)
+            .padding(horizontal = 16.dp), height = 112.dp, live = true)
+        Column(Modifier.align(Alignment.CenterHorizontally), horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Text(stringResource(Res.string.timer, clock(state.elapsedMs), clock(LIMIT_MS)),
+                style = MaterialTheme.typography.headlineSmall.copy(fontFeatureSettings = "tnum"))
+            val announced = state.elapsedMs / 10_000L * 10_000L
+            if (announced > 0) {
+                val description = stringResource(Res.string.timer, clock(announced), clock(LIMIT_MS))
+                Spacer(Modifier.size(1.dp).semantics {
+                    liveRegion = LiveRegionMode.Polite
+                    contentDescription = description
+                })
+            }
+            ProgressTrack(state.elapsedMs.toFloat() / LIMIT_MS, Modifier.width(192.dp), height = 6.dp,
+                track = TepetlColors.surfaceContainerHigh)
         }
-        LinearProgressIndicator(
-            progress = { (state.elapsedMs.toFloat() / LIMIT_MS).coerceIn(0f, 1f) },
-            modifier = Modifier.fillMaxWidth(),
-        )
     }
-    BigAudioButton(stringResource(Res.string.stop), Symbol.STOP, ready = false, enabled = !state.busy) {
-        onIntent(RecordIntent.Stop)
-    }
-    Panel(TepetlColors.surfaceContainer) {
-        Text(stringResource(Res.string.local_capture), style = MaterialTheme.typography.titleSmall)
-        Text(stringResource(Res.string.offline), style = MaterialTheme.typography.bodyMedium)
+    BigAudioButton(stringResource(Res.string.stop), ready = false, enabled = !state.busy) { onIntent(RecordIntent.Stop) }
+    Panel(TepetlColors.surfaceContainerLow) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Box(Modifier.size(36.dp).background(TepetlColors.secondaryContainer, CircleShape), contentAlignment = Alignment.Center) {
+                SymbolIcon(Res.drawable.ms_mic, size = 20, tint = TepetlColors.onSecondaryContainer)
+            }
+            Column(Modifier.weight(1f)) {
+                Text(stringResource(Res.string.local_capture), style = MaterialTheme.typography.labelMedium)
+                Text(stringResource(Res.string.offline), style = MaterialTheme.typography.bodySmall, color = TepetlColors.onSurfaceVariant)
+            }
+            SymbolIcon(Res.drawable.ms_check_circle_fill, size = 20, tint = TepetlColors.primary)
+        }
     }
 }
 
@@ -82,106 +108,172 @@ internal fun ReviewScreen(state: RecordState, draft: RecordingDraft, step: FlowS
     val analysis = draft.takes[step.number]?.analysis
     val quality = analysis?.quality
     val playable = analysis != null && !state.busy
-    Panel(if (quality?.canConfirm == true) TepetlColors.secondaryContainer else TepetlColors.errorContainer) {
-        Text(stringResource(Res.string.finished), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
-        if (quality != null) Text(stringResource(Res.string.quality, qualityText(quality)))
+    val finished = quality?.canConfirm == true
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+        Box(Modifier.weight(1f)) {
+            Pill(stringResource(Res.string.finished),
+                if (finished) TepetlColors.secondaryContainer else TepetlColors.errorContainer,
+                if (finished) TepetlColors.onSecondaryContainer else TepetlColors.onErrorContainer,
+                symbol = Res.drawable.ms_check_circle_fill)
+        }
+        if (quality != null) Text(
+            if (quality == RecordingQuality.OPTIMAL) stringResource(Res.string.optimal_quality)
+            else stringResource(Res.string.quality, qualityText(quality)),
+            Modifier.weight(1f), style = MaterialTheme.typography.bodySmall,
+            color = TepetlColors.onSurfaceVariant, textAlign = TextAlign.End)
     }
-    Panel {
-        Text(stringResource(Res.string.listen), style = MaterialTheme.typography.titleMedium)
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            FilledTonalIconButton(
+    Panel(elevation = 1.dp) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+            val playing = state.positionMs != null
+            val label = stringResource(if (playing) Res.string.pause else Res.string.play)
+            FilledIconButton(
                 onClick = { onIntent(RecordIntent.PlayPause) }, enabled = playable,
-                modifier = Modifier.size(48.dp),
+                modifier = Modifier.size(64.dp), colors = IconButtonDefaults.filledIconButtonColors(
+                    containerColor = TepetlColors.primary, contentColor = TepetlColors.onPrimary),
             ) {
-                val playing = state.positionMs != null
-                SymbolIcon(if (playing) Symbol.STOP else Symbol.PLAY,
-                    stringResource(if (playing) Res.string.pause else Res.string.play))
+                if (playing) StopMark(label, size = 20, color = LocalContentColor.current)
+                else SymbolIcon(Res.drawable.ms_play_arrow_fill, label, size = 34)
             }
-            Column(Modifier.weight(1f)) {
-                Wave(state.levels, active = state.positionMs != null)
-                Timer(state.positionMs ?: 0, analysis?.durationMs ?: 0)
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                val duration = analysis?.durationMs ?: 0
+                val position = state.positionMs ?: 0
+                Wave(state.levels, height = 48.dp, playbackProgress = if (duration == 0L) 0f else position.toFloat() / duration)
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                    Text(clock(position), style = MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = "tnum"), color = TepetlColors.primary)
+                    Text(clock(duration), style = MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = "tnum"), color = TepetlColors.onSurfaceVariant)
+                }
             }
         }
     }
-    Panel(TepetlColors.surfaceContainer) {
-        Text(stringResource(Res.string.registered_term), style = MaterialTheme.typography.labelLarge)
-        Text(draft.metadata.nahuatlText, style = MaterialTheme.typography.headlineSmall)
-        if (draft.metadata.spanishText.isNotBlank()) Text(draft.metadata.spanishText)
-        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            SummaryValue(stringResource(Res.string.kind), kindLabel(draft.kind), Modifier.weight(1f))
-            SummaryValue(stringResource(Res.string.category), categoryLabel(state, draft), Modifier.weight(1f))
+    Panel(TepetlColors.surfaceContainerLow) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+            Box(Modifier.size(64.dp).background(TepetlColors.surfaceContainerLowest, MaterialTheme.shapes.extraLarge),
+                contentAlignment = Alignment.Center) {
+                SymbolIcon(Res.drawable.ms_eco_fill, size = 32, tint = TepetlColors.primary)
+            }
+            Column(Modifier.weight(1f)) {
+                Text(stringResource(Res.string.registered_term).uppercase(), style = MaterialTheme.typography.labelSmall,
+                    color = TepetlColors.onSurfaceVariant)
+                Text(draft.metadata.nahuatlText, style = MaterialTheme.typography.headlineMedium, color = TepetlColors.primary)
+                if (draft.metadata.spanishText.isNotBlank()) Text(stringResource(Res.string.spanish_value, draft.metadata.spanishText),
+                    style = MaterialTheme.typography.bodyMedium)
+            }
+        }
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                SummaryValue(stringResource(Res.string.kind), kindLabel(draft.kind), Modifier.weight(1f),
+                    TepetlColors.surfaceContainerLowest, Res.drawable.ms_dictionary)
+                SummaryValue(stringResource(Res.string.category), categoryLabel(state, draft), Modifier.weight(1f),
+                    TepetlColors.surfaceContainerLowest, Res.drawable.ms_eco)
+            }
             val variant = state.variants.firstOrNull { it.code == draft.metadata.variantCode }?.label
-            if (variant != null) SummaryValue(stringResource(Res.string.variant), variant, Modifier.weight(1f))
+            if (variant != null) SummaryValue(stringResource(Res.string.variant_short), variant, Modifier.fillMaxWidth(),
+                TepetlColors.surfaceContainerLowest, Res.drawable.ms_location_on, trailing = Res.drawable.ms_verified)
         }
     }
     val duplicate = state.flowError as? FlowError.DuplicateTake
     if (duplicate != null) Problem(stringResource(Res.string.duplicate, duplicate.sameAs))
-    Text(stringResource(Res.string.check_audio), style = MaterialTheme.typography.titleMedium)
-    Action(stringResource(Res.string.confirm), { onIntent(RecordIntent.ConfirmTake) },
-        enabled = playable && quality?.canConfirm == true, symbol = Symbol.CHECK)
-    Button(
-        onClick = { onIntent(RecordIntent.RequestDeleteTake) }, enabled = !state.busy,
-        modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp), shape = MaterialTheme.shapes.large,
-        colors = ButtonDefaults.buttonColors(containerColor = TepetlColors.errorContainer, contentColor = TepetlColors.onErrorContainer),
-    ) {
-        SymbolIcon(Symbol.DELETE)
-        Spacer(Modifier.width(8.dp))
-        Text(stringResource(Res.string.delete_retry))
-    }
-    TextButton(onClick = { onIntent(RecordIntent.Back) }, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) {
-        Text(stringResource(Res.string.cancel))
+    Text(stringResource(Res.string.check_audio), Modifier.fillMaxWidth().padding(horizontal = 8.dp),
+        style = MaterialTheme.typography.titleMedium, textAlign = TextAlign.Center)
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Action(stringResource(Res.string.confirm), { onIntent(RecordIntent.ConfirmTake) },
+            enabled = playable && finished, symbol = Res.drawable.ms_check)
+        Action(stringResource(Res.string.delete_retry), { onIntent(RecordIntent.RequestDeleteTake) }, enabled = !state.busy,
+            symbol = Res.drawable.ms_mic, color = TepetlColors.errorContainer, ink = TepetlColors.onErrorContainer)
+        TextButton(onClick = { onIntent(RecordIntent.Back) }, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) {
+            Text(stringResource(Res.string.cancel), style = MaterialTheme.typography.labelMedium, color = TepetlColors.onSurfaceVariant)
+        }
     }
 }
 
 @Composable
 internal fun SavedScreen(state: RecordState, onIntent: (RecordIntent) -> Unit) {
     val saved = state.saved ?: return
-    Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        Box(Modifier.size(88.dp).background(TepetlColors.secondaryContainer, CircleShape), contentAlignment = Alignment.Center) {
-            SymbolIcon(Symbol.CHECK, size = 44, tint = TepetlColors.primary)
+    Column(Modifier.fillMaxWidth().padding(horizontal = 8.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+        Box(Modifier.size(96.dp).background(TepetlColors.secondaryContainer.copy(alpha = .6f), CircleShape),
+            contentAlignment = Alignment.Center) {
+            Spacer(Modifier.size(80.dp).background(TepetlColors.secondaryContainer, CircleShape))
+            Box(Modifier.size(56.dp).shadow(3.dp, CircleShape).background(TepetlColors.primary, CircleShape),
+                contentAlignment = Alignment.Center) {
+                SymbolIcon(Res.drawable.ms_check_circle_fill, size = 34, tint = TepetlColors.onPrimary)
+            }
+            Spacer(Modifier.align(Alignment.TopEnd).size(12.dp).background(TepetlColors.primaryFixedDim, CircleShape))
+            Spacer(Modifier.align(Alignment.BottomStart).size(8.dp).background(TepetlColors.secondary, CircleShape))
         }
+        Spacer(Modifier.height(16.dp))
         Text(stringResource(Res.string.saved), style = MaterialTheme.typography.headlineMedium, textAlign = TextAlign.Center)
-        Text(stringResource(Res.string.saved_hint), textAlign = TextAlign.Center)
+        Spacer(Modifier.height(8.dp))
+        Text(stringResource(Res.string.saved_hint), style = MaterialTheme.typography.bodyMedium,
+            color = TepetlColors.onSurfaceVariant, textAlign = TextAlign.Center)
     }
-    Panel {
+    Panel(elevation = 1.dp) {
         val status = stringResource(when (state.submission) {
             SubmissionState.QUEUED -> Res.string.queued
             SubmissionState.UPLOADING -> Res.string.uploading
             SubmissionState.SUBMITTED -> Res.string.submitted
             SubmissionState.NEEDS_ATTENTION -> Res.string.upload_failed
         })
-        SummaryValue(stringResource(Res.string.identifier), saved.contributionId, Modifier.fillMaxWidth())
-        Pill(status)
-        HorizontalDivider()
-        Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-            SummaryValue(stringResource(Res.string.kind), kindLabel(saved.kind), Modifier.weight(1f))
-            SummaryValue(stringResource(Res.string.category), categoryLabel(state, saved), Modifier.weight(1f))
+        val sent = state.submission == SubmissionState.SUBMITTED
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Box(Modifier.size(36.dp).background(TepetlColors.surfaceContainerLow, MaterialTheme.shapes.small),
+                contentAlignment = Alignment.Center) {
+                SymbolIcon(Res.drawable.ms_graphic_eq, size = 20, tint = TepetlColors.primary)
+            }
+            Column(Modifier.weight(1f)) {
+                Text(stringResource(Res.string.identifier).uppercase(), style = MaterialTheme.typography.labelSmall,
+                    color = TepetlColors.onSurfaceVariant)
+                Text(saved.contributionId, style = MaterialTheme.typography.titleMedium)
+            }
+            Pill(status, if (sent) TepetlColors.secondaryContainer else TepetlColors.tertiaryFixed,
+                if (sent) TepetlColors.onSecondaryContainer else TepetlColors.onTertiaryFixedVariant,
+                symbol = if (sent) Res.drawable.ms_check_circle_fill else Res.drawable.ms_schedule, small = true)
         }
-        Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-            SummaryValue(stringResource(Res.string.duration), clock(saved.confirmedTakes.sumOf { it.analysis?.durationMs ?: 0L }),
-                Modifier.weight(1f))
-            SummaryValue(stringResource(Res.string.sync), status, Modifier.weight(1f))
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                SummaryValue(stringResource(Res.string.kind), kindLabel(saved.kind), Modifier.weight(1f))
+                SummaryValue(stringResource(Res.string.category), categoryLabel(state, saved), Modifier.weight(1f))
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                SummaryValue(stringResource(Res.string.duration), clock(saved.confirmedTakes.sumOf { it.analysis?.durationMs ?: 0L }),
+                    Modifier.weight(1f))
+                SummaryValue(stringResource(Res.string.sync), status, Modifier.weight(1f))
+            }
         }
-        HorizontalDivider()
-        Text(stringResource(Res.string.takes), style = MaterialTheme.typography.titleSmall)
-        for (take in saved.confirmedTakes) Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-            Text(stringResource(Res.string.take_label, take.number))
-            Text(clock(take.analysis?.durationMs ?: 0L))
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text(stringResource(Res.string.takes), style = MaterialTheme.typography.labelLarge)
+            for (take in saved.confirmedTakes) Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                Text(stringResource(Res.string.take_label, take.number), style = MaterialTheme.typography.bodyMedium)
+                Text(clock(take.analysis?.durationMs ?: 0L), style = MaterialTheme.typography.labelMedium)
+            }
         }
     }
-    Action(stringResource(Res.string.another), { onIntent(RecordIntent.Another) }, symbol = Symbol.NEXT)
+    Action(stringResource(Res.string.another), { onIntent(RecordIntent.Another) }, symbol = Res.drawable.ms_mic)
 }
 
 @Composable
-private fun SummaryValue(label: String, value: String, modifier: Modifier) {
-    Column(modifier) {
-        Text(label, style = MaterialTheme.typography.labelMedium)
-        Text(value, style = MaterialTheme.typography.titleSmall)
+private fun SummaryValue(
+    label: String,
+    value: String,
+    modifier: Modifier,
+    background: Color = TepetlColors.surfaceContainerLow,
+    symbol: DrawableResource? = null,
+    trailing: DrawableResource? = null,
+) {
+    Row(modifier.background(background, MaterialTheme.shapes.small).padding(12.dp),
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Text(label, style = MaterialTheme.typography.labelSmall, color = TepetlColors.onSurfaceVariant)
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                if (symbol != null) SymbolIcon(symbol, size = 16, tint = TepetlColors.primary)
+                Text(value, style = if (symbol == null) MaterialTheme.typography.labelLarge else MaterialTheme.typography.labelMedium)
+            }
+        }
+        if (trailing != null) SymbolIcon(trailing, size = 20, tint = TepetlColors.onSurfaceVariant)
     }
 }
 
 @Composable
+@OptIn(androidx.compose.ui.ExperimentalComposeUiApi::class)
 internal fun RecordModal(dialog: RecordDialog, state: RecordState, onIntent: (RecordIntent) -> Unit) {
     val title: String
     val text: String
@@ -225,50 +317,55 @@ internal fun RecordModal(dialog: RecordDialog, state: RecordState, onIntent: (Re
             cancelIntent = RecordIntent.DismissDialog
         }
     }
-    Dialog(onDismissRequest = { onIntent(RecordIntent.DismissDialog) }) {
-        Panel {
-            val ink = if (destructive) TepetlColors.onErrorContainer else TepetlColors.primary
-            val badge = if (destructive) TepetlColors.errorContainer else TepetlColors.secondaryContainer
-            Box(Modifier.align(Alignment.CenterHorizontally).size(56.dp).background(badge, CircleShape),
-                contentAlignment = Alignment.Center) {
-                SymbolIcon(if (destructive) Symbol.DELETE else Symbol.INFO, tint = ink)
+    Dialog(onDismissRequest = { onIntent(RecordIntent.DismissDialog) },
+        properties = DialogProperties(usePlatformDefaultWidth = false)) {
+        Box(Modifier.fillMaxWidth().padding(horizontal = 20.dp), contentAlignment = Alignment.Center) {
+            Panel(modifier = Modifier.widthIn(max = 384.dp).verticalScroll(rememberScrollState()), padding = 24.dp, elevation = 8.dp) {
+                val ink = if (destructive) TepetlColors.onErrorContainer else TepetlColors.onPrimary
+                val badge = if (destructive) TepetlColors.errorContainer else TepetlColors.secondaryContainer
+                Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Box(Modifier.size(48.dp).background(badge, CircleShape), contentAlignment = Alignment.Center) {
+                        SymbolIcon(if (destructive) Res.drawable.ms_delete else Res.drawable.ms_replay,
+                            tint = if (destructive) ink else TepetlColors.primary)
+                    }
+                    Text(title, Modifier.fillMaxWidth(), textAlign = TextAlign.Center, style = MaterialTheme.typography.headlineSmall)
+                    Text(text, Modifier.fillMaxWidth(), textAlign = TextAlign.Center,
+                        style = MaterialTheme.typography.bodyMedium, color = TepetlColors.onSurfaceVariant)
+                }
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Action(accept, { onIntent(acceptIntent) }, color = if (destructive) badge else TepetlColors.primary, ink = ink)
+                    Action(cancel, { onIntent(cancelIntent) }, color = TepetlColors.surfaceContainer, ink = TepetlColors.onSurface)
+                }
             }
-            Text(title, Modifier.fillMaxWidth(), textAlign = TextAlign.Center, style = MaterialTheme.typography.titleLarge)
-            Text(text, Modifier.fillMaxWidth(), textAlign = TextAlign.Center, style = MaterialTheme.typography.bodyMedium)
-            FilledTonalButton(
-                onClick = { onIntent(cancelIntent) }, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
-                shape = MaterialTheme.shapes.medium,
-            ) { Text(cancel) }
-            FilledTonalButton(
-                onClick = { onIntent(acceptIntent) }, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
-                shape = MaterialTheme.shapes.medium,
-                colors = ButtonDefaults.filledTonalButtonColors(containerColor = badge, contentColor = ink),
-            ) { Text(accept) }
         }
     }
 }
 
 @Composable
-private fun BigAudioButton(label: String, symbol: Symbol, ready: Boolean, enabled: Boolean, onClick: () -> Unit) {
-    val color = if (ready) TepetlColors.primaryContainer else TepetlColors.error
-    val halo = if (ready) TepetlColors.secondaryContainer else TepetlColors.errorContainer
-    Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Box(Modifier.size(104.dp).background(halo, CircleShape), contentAlignment = Alignment.Center) {
+private fun BigAudioButton(label: String, ready: Boolean, enabled: Boolean, onClick: () -> Unit) {
+    val color = if (ready) TepetlColors.primary else TepetlColors.error
+    Column(Modifier.fillMaxWidth().padding(top = 8.dp), horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(16.dp)) {
+        Box(Modifier.size(if (ready) 112.dp else 80.dp)
+            .then(if (ready) Modifier.background(TepetlColors.primary.copy(alpha = .1f), CircleShape) else Modifier),
+            contentAlignment = Alignment.Center) {
             FilledIconButton(
-                onClick = onClick, enabled = enabled, modifier = Modifier.size(82.dp),
+                onClick = onClick, enabled = enabled, modifier = Modifier.size(if (ready) 96.dp else 80.dp)
+                    .shadow(4.dp, CircleShape),
                 colors = IconButtonDefaults.filledIconButtonColors(containerColor = color,
                     contentColor = if (ready) TepetlColors.onPrimary else TepetlColors.onError),
-            ) { SymbolIcon(symbol, label, 36) }
+            ) {
+                if (ready) SymbolIcon(Res.drawable.ms_mic_fill, label, 40)
+                else StopMark(label, size = 28, color = LocalContentColor.current)
+            }
         }
         Text(label, style = MaterialTheme.typography.labelLarge)
     }
 }
 
 @Composable
-private fun Timer(elapsed: Long, duration: Long, modifier: Modifier = Modifier) {
-    Text(stringResource(Res.string.timer, clock(elapsed), clock(duration)), modifier,
-        style = MaterialTheme.typography.titleMedium)
+private fun StopMark(label: String, size: Int, color: Color) {
+    Box(Modifier.size(size.dp).background(color, MaterialTheme.shapes.small).semantics { contentDescription = label })
 }
 
 private fun clock(ms: Long): String {
@@ -278,7 +375,9 @@ private fun clock(ms: Long): String {
 
 @Composable
 private fun Term(state: RecordState, draft: RecordingDraft) {
-    Pill(stringResource(Res.string.term_chip, kindLabel(draft.kind), categoryLabel(state, draft)))
+    val kind = kindLabel(draft.kind)
+    val category = state.categories.firstOrNull { it.code == draft.metadata.categoryCode }?.label
+    Pill(if (category == null) kind else stringResource(Res.string.term_chip, kind, category), symbol = Res.drawable.ms_eco_fill)
 }
 
 @Composable

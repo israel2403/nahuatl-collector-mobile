@@ -1,6 +1,15 @@
 package mx.edu.orizaba.nahuatlcorpus.collector.feature.record
 
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.sp
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -36,138 +45,188 @@ internal fun RecordRoute(viewModel: RecordViewModel, back: @Composable (() -> Un
 internal fun RecordScreen(state: RecordState, onIntent: (RecordIntent) -> Unit) {
     val draft = state.draft
     val step = draft?.step
+    val metadata = step == FlowStep.EditingMetadata
+    val choosing = step == FlowStep.ChoosingKind
     val title = when {
-        state.saved != null -> stringResource(Res.string.new_record)
-        step == FlowStep.EditingMetadata -> stringResource(Res.string.metadata)
+        choosing -> null
+        metadata -> stringResource(Res.string.metadata)
         else -> stringResource(Res.string.new_record)
     }
-    Page(title, { onIntent(RecordIntent.Back) }) {
-        state.problem?.let { Problem(recordError(it)) }
-        when {
-            state.initialLoading -> CircularProgressIndicator(Modifier.align(Alignment.CenterHorizontally))
-            state.saved != null -> SavedScreen(state, onIntent)
-            draft == null -> Action(stringResource(Res.string.retry), { onIntent(RecordIntent.RetryDraft) })
-            step == FlowStep.ChoosingKind -> KindScreen(state, onIntent)
-            step == FlowStep.EditingMetadata -> MetadataScreen(state, onIntent)
-            step is FlowStep.Take -> {
-                Text(stringResource(Res.string.take, step.number, REQUIRED_TAKES), style = MaterialTheme.typography.labelLarge)
-                when (step.phase) {
-                    TakePhase.READY -> ReadyScreen(state, draft, onIntent)
-                    TakePhase.RECORDING -> RecordingScreen(state, draft, onIntent)
-                    TakePhase.REVIEWING -> ReviewScreen(state, draft, step, onIntent)
+    val footer: (@Composable () -> Unit)? = if (metadata) ({
+        Action(stringResource(Res.string.metadata_continue), { onIntent(RecordIntent.ContinueMetadata) },
+            enabled = !state.busy, symbol = Res.drawable.ms_mic_fill)
+    }) else null
+    key(step, state.saved?.contributionId) {
+        Page(title, { onIntent(RecordIntent.Back) }, spacing = if (metadata || step is FlowStep.Take &&
+            step.phase == TakePhase.REVIEWING) 16.dp else 24.dp, footer = footer) {
+            state.problem?.let { Problem(recordError(it)) }
+            when {
+                state.initialLoading -> CircularProgressIndicator(Modifier.align(Alignment.CenterHorizontally))
+                state.saved != null -> SavedScreen(state, onIntent)
+                draft == null -> Action(stringResource(Res.string.retry), { onIntent(RecordIntent.RetryDraft) })
+                choosing -> KindScreen(state, onIntent)
+                metadata -> MetadataScreen(state, onIntent)
+                step is FlowStep.Take -> {
+                    Text(stringResource(Res.string.take, step.number, REQUIRED_TAKES),
+                        style = MaterialTheme.typography.labelSmall, color = TepetlColors.onSurfaceVariant)
+                    when (step.phase) {
+                        TakePhase.READY -> ReadyScreen(state, draft, onIntent)
+                        TakePhase.RECORDING -> RecordingScreen(state, draft, onIntent)
+                        TakePhase.REVIEWING -> ReviewScreen(state, draft, step, onIntent)
+                    }
                 }
+                step == FlowStep.Complete -> Action(stringResource(Res.string.save), { onIntent(RecordIntent.Save) })
             }
-            step == FlowStep.Complete -> Action(stringResource(Res.string.save), { onIntent(RecordIntent.Save) })
         }
     }
     state.dialog?.let { RecordModal(it, state, onIntent) }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun KindScreen(state: RecordState, onIntent: (RecordIntent) -> Unit) {
-    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-        Text(stringResource(Res.string.kind_progress), style = MaterialTheme.typography.labelLarge)
-        Text(stringResource(Res.string.kind_stage), style = MaterialTheme.typography.labelLarge)
+    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+            Text(stringResource(Res.string.kind_progress), color = TepetlColors.primary,
+                style = MaterialTheme.typography.labelSmall.copy(letterSpacing = .55.sp))
+            Text(stringResource(Res.string.kind_stage), color = TepetlColors.onSurfaceVariant,
+                style = MaterialTheme.typography.labelSmall)
+        }
+        ProgressTrack(1f / 3, Modifier.fillMaxWidth())
     }
-    LinearProgressIndicator(progress = { 1f / 3 }, modifier = Modifier.fillMaxWidth())
     Title(stringResource(Res.string.kind_title), stringResource(Res.string.kind_hint))
-    for (kind in ContributionKind.entries) {
-        val word = kind == ContributionKind.WORD
-        val selected = state.chosenKind == kind
-        Surface(
-            selected = selected, onClick = { onIntent(RecordIntent.SelectKind(kind)) },
-            shape = MaterialTheme.shapes.extraLarge,
-            color = if (selected) TepetlColors.secondaryContainer else TepetlColors.surfaceContainerLowest,
-            modifier = Modifier.fillMaxWidth(),
-        ) {
+    Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
+        for (kind in ContributionKind.entries) {
+            val word = kind == ContributionKind.WORD
+            val selected = state.chosenKind == kind
+            val shape = MaterialTheme.shapes.extraLarge
+            val fill = if (selected) TepetlColors.secondaryContainer.copy(alpha = .5f) else TepetlColors.surfaceContainerLowest
             Row(
-                Modifier.heightIn(min = 100.dp).padding(20.dp),
-                verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp),
+                Modifier.fillMaxWidth().shadow(if (selected) 3.dp else 1.dp, shape)
+                    .background(fill, shape).selectable(selected, role = Role.RadioButton,
+                        onClick = { onIntent(RecordIntent.SelectKind(kind)) }).padding(24.dp),
+                verticalAlignment = Alignment.Top, horizontalArrangement = Arrangement.spacedBy(16.dp),
             ) {
-                SymbolIcon(if (word) Symbol.MIC else Symbol.WAVE, size = 32)
-                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    Text(kindLabel(kind), style = MaterialTheme.typography.titleLarge)
-                    Text(stringResource(if (word) Res.string.word_hint else Res.string.phrase_hint))
+                Box(Modifier.size(56.dp).background(if (selected) TepetlColors.primary else TepetlColors.surfaceContainer, shape),
+                    contentAlignment = Alignment.Center) {
+                    SymbolIcon(if (word) Res.drawable.ms_mic_fill else Res.drawable.ms_graphic_eq, size = 28,
+                        tint = if (selected) TepetlColors.onPrimary else TepetlColors.onSurfaceVariant)
                 }
-                if (selected) SymbolIcon(Symbol.CHECK)
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Text(kindLabel(kind), style = MaterialTheme.typography.headlineSmall)
+                    Text(stringResource(if (word) Res.string.word_hint else Res.string.phrase_hint),
+                        color = TepetlColors.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium)
+                }
+                if (selected) SymbolIcon(Res.drawable.ms_check_circle_fill, size = 28, tint = TepetlColors.primary)
+                else Spacer(Modifier.width(28.dp))
             }
         }
     }
-    Panel(TepetlColors.surfaceContainer) {
-        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            SymbolIcon(Symbol.INFO)
-            Column {
-                Text(stringResource(Res.string.quiet_hint), style = MaterialTheme.typography.bodyMedium)
-            }
+    Panel(TepetlColors.surfaceContainerLow) {
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+            SymbolIcon(Res.drawable.ms_tips_and_updates, size = 20, tint = TepetlColors.primary)
+            Text(stringResource(Res.string.quiet_hint), color = TepetlColors.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
         }
     }
-    Action(stringResource(Res.string.continue_button), { onIntent(RecordIntent.ContinueKind) }, symbol = Symbol.NEXT)
+    Action(stringResource(Res.string.continue_button), { onIntent(RecordIntent.ContinueKind) },
+        symbol = Res.drawable.ms_arrow_forward, leading = false, height = 52.dp)
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun MetadataScreen(state: RecordState, onIntent: (RecordIntent) -> Unit) {
-    val metadata = state.draft?.metadata ?: return
+    val draft = state.draft ?: return
+    val metadata = draft.metadata
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-        Pill(stringResource(Res.string.metadata_type, kindLabel(state.draft.kind)))
-        Text(stringResource(Res.string.metadata_progress), style = MaterialTheme.typography.labelLarge)
+        Pill(stringResource(Res.string.metadata_type, kindLabel(draft.kind)), symbol = Res.drawable.ms_chat_bubble_fill)
+        Text(stringResource(Res.string.metadata_progress), style = MaterialTheme.typography.labelSmall, color = TepetlColors.onSurfaceVariant)
     }
-    Title(stringResource(Res.string.metadata), stringResource(Res.string.metadata_hint))
-    MetadataText(state, MetadataField.NAHUATL, metadata.nahuatlText, onIntent, TepetlColors.secondaryContainer)
-    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Text(stringResource(Res.string.translation), style = MaterialTheme.typography.titleSmall)
-        TranslationState.entries.forEach { option ->
-            FilterChip(
-                selected = metadata.translationState == option,
-                onClick = { onIntent(RecordIntent.Translation(option)) },
-                label = { Text(stringResource(when (option) {
-                    TranslationState.COMPLETE -> Res.string.complete
-                    TranslationState.PARTIAL -> Res.string.partial
-                    TranslationState.PENDING -> Res.string.unknown
-                })) },
-                leadingIcon = if (metadata.translationState == option) ({ SymbolIcon(Symbol.CHECK, size = 18) }) else null,
-                modifier = Modifier.heightIn(min = 48.dp),
-            )
+    Panel(spacing = 24.dp, elevation = 1.dp) {
+        MetadataText(state, MetadataField.NAHUATL, metadata.nahuatlText, onIntent)
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            FieldHeading(stringResource(Res.string.translation), stringResource(Res.string.translation_helper))
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                TranslationState.entries.forEach { option ->
+                    val selected = metadata.translationState == option
+                    val color = if (selected) TepetlColors.primary else TepetlColors.surfaceContainerLow
+                    val ink = if (selected) TepetlColors.onPrimary else TepetlColors.onSurfaceVariant
+                    Box(
+                        Modifier.heightIn(min = 48.dp).selectable(selected, enabled = !state.busy, role = Role.RadioButton,
+                            onClick = { onIntent(RecordIntent.Translation(option)) }), contentAlignment = Alignment.Center,
+                    ) {
+                        Row(Modifier.background(color, CircleShape).padding(horizontal = 14.dp, vertical = 8.dp),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                            if (selected) SymbolIcon(Res.drawable.ms_check_circle_fill, size = 16, tint = ink)
+                            Text(stringResource(when (option) {
+                                TranslationState.COMPLETE -> Res.string.complete
+                                TranslationState.PARTIAL -> Res.string.partial
+                                TranslationState.PENDING -> Res.string.unknown
+                            }), color = ink, style = MaterialTheme.typography.labelMedium)
+                        }
+                    }
+                }
+            }
         }
-    }
-    when (metadata.translationState) {
-        TranslationState.COMPLETE -> MetadataText(state, MetadataField.SPANISH, metadata.spanishText, onIntent)
-        TranslationState.PARTIAL -> Panel(TepetlColors.tertiaryFixed) {
-            Text(stringResource(Res.string.partial_title), style = MaterialTheme.typography.titleSmall)
-            Text(stringResource(Res.string.partial_hint))
-            MetadataText(state, MetadataField.KNOWN_WORD, metadata.knownWord, onIntent)
-            MetadataText(state, MetadataField.WORD_MEANING, metadata.knownWordMeaning, onIntent)
+        MetadataText(state, MetadataField.SPANISH, metadata.spanishText, onIntent)
+        if (metadata.translationState == TranslationState.PARTIAL) {
+            Panel(TepetlColors.tertiaryFixed.copy(alpha = .4f)) {
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    SymbolIcon(Res.drawable.ms_lightbulb_fill, size = 20, tint = TepetlColors.onTertiaryFixedVariant)
+                    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Text(stringResource(Res.string.partial_title), color = TepetlColors.onTertiaryFixed,
+                            style = MaterialTheme.typography.labelLarge)
+                        Text(stringResource(Res.string.partial_hint), color = TepetlColors.onTertiaryFixedVariant,
+                            style = MaterialTheme.typography.bodySmall)
+                    }
+                }
+                MetadataText(state, MetadataField.KNOWN_WORD, metadata.knownWord, onIntent)
+                MetadataText(state, MetadataField.WORD_MEANING, metadata.knownWordMeaning, onIntent)
+            }
         }
-        TranslationState.PENDING -> Unit
-    }
-    if (state.catalogLoading) LinearProgressIndicator(Modifier.fillMaxWidth())
-    if (state.catalogFailed) {
-        Problem(stringResource(Res.string.catalog_failed))
-        OutlinedButton(onClick = { onIntent(RecordIntent.RetryCatalog) }, modifier = Modifier.heightIn(min = 48.dp)) {
-            Text(stringResource(Res.string.retry))
+        if (state.catalogLoading) LinearProgressIndicator(Modifier.fillMaxWidth())
+        if (state.catalogFailed) {
+            Problem(stringResource(Res.string.catalog_failed))
+            OutlinedButton(onClick = { onIntent(RecordIntent.RetryCatalog) }, modifier = Modifier.heightIn(min = 48.dp)) {
+                Text(stringResource(Res.string.retry))
+            }
         }
+        CatalogField(state, MetadataField.CATEGORY, state.categories, metadata.categoryCode, onIntent)
+        CatalogField(state, MetadataField.VARIANT, state.variants, metadata.variantCode, onIntent)
+        MetadataText(state, MetadataField.NOTES, metadata.notes, onIntent)
     }
-    CatalogField(state, MetadataField.CATEGORY, state.categories, metadata.categoryCode, onIntent)
-    CatalogField(state, MetadataField.VARIANT, state.variants, metadata.variantCode, onIntent)
-    MetadataText(state, MetadataField.NOTES, metadata.notes, onIntent)
-    Action(stringResource(Res.string.metadata_continue), { onIntent(RecordIntent.ContinueMetadata) }, symbol = Symbol.MIC)
 }
 
 @Composable
-private fun MetadataText(
-    state: RecordState, field: MetadataField, value: String, onIntent: (RecordIntent) -> Unit,
-    fill: androidx.compose.ui.graphics.Color = TepetlColors.surfaceContainerLow,
-) {
+private fun FieldHeading(label: String, helper: String?) {
+    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Text(label, style = if (helper == null) MaterialTheme.typography.labelMedium else MaterialTheme.typography.labelLarge)
+        if (helper != null) Text(helper, style = MaterialTheme.typography.bodySmall, color = TepetlColors.onSurfaceVariant)
+    }
+}
+
+@Composable
+private fun MetadataText(state: RecordState, field: MetadataField, value: String, onIntent: (RecordIntent) -> Unit) {
     val error = fieldError(state, field)
-    OutlinedTextField(
-        value, { onIntent(RecordIntent.Edit(field, it)) },
-        modifier = Modifier.fillMaxWidth(), label = { Text(fieldLabel(field)) },
-        singleLine = field != MetadataField.NOTES, minLines = if (field == MetadataField.NOTES) 3 else 1,
-        isError = error != null, supportingText = error?.let { message -> { Text(message) } },
-        shape = MaterialTheme.shapes.medium,
-        colors = OutlinedTextFieldDefaults.colors(unfocusedContainerColor = fill, focusedContainerColor = fill,
-            unfocusedBorderColor = TepetlColors.outlineVariant),
-    )
+    val label = fieldLabel(field)
+    val hint = stringResource(when (field) {
+        MetadataField.NAHUATL -> Res.string.nahuatl_hint
+        MetadataField.SPANISH -> Res.string.spanish_hint
+        MetadataField.KNOWN_WORD -> Res.string.known_word_hint
+        MetadataField.WORD_MEANING -> Res.string.meaning_hint
+        else -> Res.string.notes_hint
+    })
+    val partial = field == MetadataField.KNOWN_WORD || field == MetadataField.WORD_MEANING
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        FieldHeading(label, fieldHelper(field))
+        FormInput(value, { onIntent(RecordIntent.Edit(field, it)) }, hint,
+            modifier = Modifier.semantics { contentDescription = label },
+            icon = when (field) {
+                MetadataField.NAHUATL -> Res.drawable.ms_record_voice_over
+                MetadataField.SPANISH -> Res.drawable.ms_translate
+                else -> null
+            }, enabled = !state.busy, multiline = field == MetadataField.NOTES, invalid = error != null,
+            fill = if (partial) TepetlColors.surfaceContainerLowest else TepetlColors.surfaceContainerLow)
+        if (error != null) Problem(error)
+    }
 }
 
 @Composable
@@ -175,15 +234,20 @@ private fun CatalogField(
     state: RecordState, field: MetadataField, items: List<CatalogItem>, value: String?, onIntent: (RecordIntent) -> Unit,
 ) {
     var expanded by remember { mutableStateOf(false) }
-    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        Text(fieldLabel(field), style = MaterialTheme.typography.titleSmall)
+    val category = field == MetadataField.CATEGORY
+    val label = fieldLabel(field)
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        FieldHeading(label, fieldHelper(field))
         Box {
-            FilledTonalButton(
-                onClick = { expanded = true }, modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp),
-                enabled = items.isNotEmpty(), shape = MaterialTheme.shapes.medium,
-            ) {
-                Text(items.firstOrNull { it.code == value }?.label ?: stringResource(Res.string.select), Modifier.weight(1f))
-                SymbolIcon(Symbol.DOWN)
+            Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).background(TepetlColors.surfaceContainerLow, MaterialTheme.shapes.extraLarge)
+                .clickable(enabled = items.isNotEmpty() && !state.busy, role = Role.Button) { expanded = true }
+                .semantics { contentDescription = label }.padding(horizontal = 14.dp, vertical = 8.dp),
+                horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
+                SymbolIcon(if (category) Res.drawable.ms_category else Res.drawable.ms_location_on, size = 20, tint = TepetlColors.outline)
+                Text(items.firstOrNull { it.code == value }?.label
+                    ?: stringResource(if (category) Res.string.select_category else Res.string.select_variant),
+                    modifier = Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
+                SymbolIcon(Res.drawable.ms_expand_more, size = 20, tint = TepetlColors.outline)
             }
             DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
                 for (item in items) DropdownMenuItem(
@@ -194,6 +258,19 @@ private fun CatalogField(
         }
         fieldError(state, field)?.let { Problem(it) }
     }
+}
+
+@Composable
+private fun fieldHelper(field: MetadataField): String? {
+    val resource = when (field) {
+        MetadataField.NAHUATL -> Res.string.nahuatl_helper
+        MetadataField.SPANISH -> Res.string.spanish_helper
+        MetadataField.CATEGORY -> Res.string.category_helper
+        MetadataField.VARIANT -> Res.string.variant_helper
+        MetadataField.NOTES -> Res.string.notes_helper
+        else -> null
+    }
+    return if (resource == null) null else stringResource(resource)
 }
 
 @Composable
@@ -218,7 +295,7 @@ private fun fieldLabel(field: MetadataField) = stringResource(when (field) {
     MetadataField.SPANISH -> Res.string.spanish
     MetadataField.KNOWN_WORD -> Res.string.known_word
     MetadataField.WORD_MEANING -> Res.string.meaning
-    MetadataField.CATEGORY -> Res.string.category
+    MetadataField.CATEGORY -> Res.string.category_long
     MetadataField.VARIANT -> Res.string.variant
     MetadataField.NOTES -> Res.string.notes
 })

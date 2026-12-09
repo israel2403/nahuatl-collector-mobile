@@ -33,9 +33,9 @@ private data object LoginDestination
 private data object RecordDestination
 
 @Composable
-internal fun App(container: KoinApplication, back: @Composable (() -> Unit) -> Unit) {
+internal fun App(container: KoinApplication, onExit: () -> Unit, back: @Composable (() -> Unit) -> Unit) {
     KoinIsolatedContext(container) {
-        TepetlTheme { CollectorNavigation(back) }
+        TepetlTheme { CollectorNavigation(onExit, back) }
     }
 }
 
@@ -61,14 +61,14 @@ internal fun collectorModules(platform: Module): List<Module> {
 }
 
 @Composable
-private fun CollectorNavigation(back: @Composable (() -> Unit) -> Unit) {
+private fun CollectorNavigation(onExit: () -> Unit, back: @Composable (() -> Unit) -> Unit) {
     val auth = koinInject<AuthRepository>()
     val session by auth.session.collectAsStateWithLifecycle()
     val contributor = session?.takeIf { Role.CONTRIBUTOR in it.roles }
     val nav = rememberNavController()
     NavHost(nav, startDestination = LoginDestination) {
         composable<LoginDestination> {
-            LoginRoute(koinViewModel())
+            LoginRoute(koinViewModel(), onExit)
             LaunchedEffect(contributor) {
                 if (contributor != null) nav.navigate(RecordDestination) {
                     popUpTo<LoginDestination> { inclusive = true }

@@ -12,6 +12,8 @@ import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.autofill.contentType
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
@@ -25,59 +27,63 @@ import org.jetbrains.compose.resources.stringResource
 
 @Composable
 @OptIn(androidx.compose.ui.ExperimentalComposeUiApi::class)
-internal fun LoginRoute(viewModel: LoginViewModel) {
+internal fun LoginRoute(viewModel: LoginViewModel, onBack: () -> Unit) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     val keyboard = LocalSoftwareKeyboardController.current
     LaunchedEffect(viewModel, keyboard) { viewModel.effects.collect { keyboard?.hide() } }
-    LoginScreen(state, viewModel::onIntent)
+    LoginScreen(state, onBack, viewModel::onIntent)
 }
 
 @Composable
-internal fun LoginScreen(state: LoginState, onIntent: (LoginIntent) -> Unit) {
+internal fun LoginScreen(state: LoginState, onBack: () -> Unit = {}, onIntent: (LoginIntent) -> Unit) {
     val submit = { onIntent(LoginIntent.Submit) }
-    val style = OutlinedTextFieldDefaults.colors(
-        unfocusedContainerColor = TepetlColors.surfaceContainerLowest,
-        focusedContainerColor = TepetlColors.surfaceContainerLowest,
-        unfocusedBorderColor = TepetlColors.outlineVariant,
-    )
-    Page("", null, white = true) {
-        Spacer(Modifier.height(20.dp))
-        Title(stringResource(Res.string.login), stringResource(Res.string.tagline))
-        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            val label = stringResource(Res.string.email)
-            Text(label, style = MaterialTheme.typography.labelLarge)
-            OutlinedTextField(
-                state.email, { onIntent(LoginIntent.Email(it)) },
-                modifier = Modifier.fillMaxWidth().contentType(ContentType.EmailAddress).semantics { contentDescription = label },
-                enabled = !state.busy, singleLine = true, shape = MaterialTheme.shapes.medium, colors = style,
-                placeholder = { Text(stringResource(Res.string.email_hint)) },
-                leadingIcon = { SymbolIcon(Symbol.MAIL) },
-                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email, imeAction = ImeAction.Next),
-            )
+    Page(title = null, back = onBack, white = true, spacing = 0.dp) {
+        Title(stringResource(Res.string.login), stringResource(Res.string.tagline), centered = true)
+        Spacer(Modifier.height(32.dp))
+        Column(verticalArrangement = Arrangement.spacedBy(20.dp)) {
+            val email = stringResource(Res.string.email)
+            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Text(email, style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.SemiBold)
+                FormInput(
+                    value = state.email, onChange = { onIntent(LoginIntent.Email(it)) },
+                    hint = stringResource(Res.string.email_hint),
+                    modifier = Modifier.contentType(ContentType.EmailAddress).semantics { contentDescription = email },
+                    icon = Res.drawable.ms_person, fill = TepetlColors.surfaceContainerLowest, login = true,
+                    enabled = !state.busy,
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email, imeAction = ImeAction.Next),
+                )
+            }
+            val password = stringResource(Res.string.password)
+            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Text(password, style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.SemiBold)
+                FormInput(
+                    value = state.password, onChange = { onIntent(LoginIntent.Password(it)) },
+                    hint = stringResource(Res.string.password_hint),
+                    modifier = Modifier.contentType(ContentType.Password).semantics { contentDescription = password },
+                    icon = Res.drawable.login_lock, fill = TepetlColors.surfaceContainerLowest, login = true,
+                    enabled = !state.busy,
+                    transformation = if (state.showPassword) VisualTransformation.None else PasswordVisualTransformation(),
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password, imeAction = ImeAction.Done),
+                    keyboardActions = KeyboardActions(onDone = { submit() }),
+                    trailing = {
+                        IconButton(onClick = { onIntent(LoginIntent.TogglePassword) }) {
+                            SymbolIcon(Res.drawable.login_visibility,
+                                stringResource(if (state.showPassword) Res.string.hide_password else Res.string.show_password),
+                                size = 20, tint = TepetlColors.outline)
+                        }
+                    },
+                )
+            }
         }
-        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            val label = stringResource(Res.string.password)
-            Text(label, style = MaterialTheme.typography.labelLarge)
-            OutlinedTextField(
-                state.password, { onIntent(LoginIntent.Password(it)) },
-                modifier = Modifier.fillMaxWidth().contentType(ContentType.Password).semantics { contentDescription = label },
-                enabled = !state.busy, singleLine = true, shape = MaterialTheme.shapes.medium, colors = style,
-                visualTransformation = if (state.showPassword) VisualTransformation.None else PasswordVisualTransformation(),
-                leadingIcon = { SymbolIcon(Symbol.LOCK) },
-                trailingIcon = {
-                    IconButton(onClick = { onIntent(LoginIntent.TogglePassword) }) {
-                        SymbolIcon(Symbol.EYE, stringResource(if (state.showPassword) Res.string.hide_password else Res.string.show_password))
-                    }
-                },
-                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password, imeAction = ImeAction.Done),
-                keyboardActions = KeyboardActions(onDone = { submit() }),
-            )
-        }
-        state.problem?.let { Problem(loginError(it)) }
+        Spacer(Modifier.height(16.dp))
+        state.problem?.let { Problem(loginError(it)); Spacer(Modifier.height(8.dp)) }
         if (state.busy) CircularProgressIndicator(Modifier.align(Alignment.CenterHorizontally))
         Action(stringResource(Res.string.login), submit, enabled = !state.busy, login = true)
+        Spacer(Modifier.height(12.dp))
         TextButton(onClick = { onIntent(LoginIntent.Help) }, modifier = Modifier.align(Alignment.CenterHorizontally)) {
-            Text(stringResource(Res.string.forgot))
+            Text(stringResource(Res.string.forgot), color = TepetlColors.onSurface,
+                style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.Medium,
+                textDecoration = TextDecoration.Underline)
         }
     }
     if (state.showHelp) {
