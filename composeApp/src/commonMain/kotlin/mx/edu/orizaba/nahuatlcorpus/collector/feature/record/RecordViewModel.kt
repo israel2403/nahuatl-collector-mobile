@@ -3,6 +3,8 @@ package mx.edu.orizaba.nahuatlcorpus.collector.feature.record
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.async
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.coroutineScope
@@ -104,16 +106,20 @@ class RecordViewModel(
     private val account = session.accountId
     private val mutableState = MutableStateFlow(RecordState())
     val state = mutableState.asStateFlow()
-    private val commands = Channel<RecordIntent>(Channel.UNLIMITED)
+    private val commands = Channel<suspend () -> Unit>(Channel.UNLIMITED)
     private val messages = Channel<RecordEffect>(Channel.BUFFERED)
     val effects = messages.receiveAsFlow()
     private var catalogInProgress = false
     private var submissions = emptyList<Submission>()
+    private var metadataSave: Job? = null
+    private var metadataRevision = 0L
+    private var savedMetadataRevision = 0L
+    private var leavingMetadata = false
 
     init {
         viewModelScope.launch {
             safe { restore() }
-            for (intent in commands) safe { handle(intent) }
+            for (command in commands) safe(command)
         }
         loadCatalog()
         viewModelScope.launch {
@@ -146,7 +152,19 @@ class RecordViewModel(
         }
     }
 
-    fun onIntent(intent: RecordIntent) { commands.trySend(intent) }
+    fun onIntent(intent: RecordIntent) {
+        when (intent) {
+            is RecordIntent.Edit -> edit { it.change(intent.field, intent.value) }
+            is RecordIntent.Translation -> edit {
+                if (it.translationState == intent.state) it else it.copy(
+                    translationState = intent.state,
+                    knownWord = it.knownWord.takeIf { intent.state == TranslationState.PARTIAL }.orEmpty(),
+                    knownWordMeaning = it.knownWordMeaning.takeIf { intent.state == TranslationState.PARTIAL }.orEmpty(),
+                )
+            }
+            else -> commands.trySend { handle(intent) }
+        }
+    }
 
     private suspend fun safe(block: suspend () -> Unit) {
         try {
@@ -172,19 +190,15 @@ class RecordViewModel(
         when (intent) {
             is RecordIntent.SelectKind -> mutableState.update { it.copy(chosenKind = intent.kind) }
             RecordIntent.ContinueKind -> apply(FlowEvent.KindChosen(current.chosenKind))
-            is RecordIntent.Edit -> edit { it.change(intent.field, intent.value) }
-            is RecordIntent.Translation -> edit {
-                it.copy(translationState = intent.state,
-                    knownWord = it.knownWord.takeIf { intent.state == TranslationState.PARTIAL }.orEmpty(),
-                    knownWordMeaning = it.knownWordMeaning.takeIf { intent.state == TranslationState.PARTIAL }.orEmpty())
-            }
-            RecordIntent.ContinueMetadata -> {
+            is RecordIntent.Edit, is RecordIntent.Translation -> Unit // Applied synchronously by onIntent.
+            RecordIntent.ContinueMetadata -> leaveMetadata {
                 messages.trySend(RecordEffect.HideKeyboard)
                 apply(FlowEvent.MetadataConfirmed)
             }
             RecordIntent.Start -> start()
             RecordIntent.Stop -> finish()
             RecordIntent.Background -> {
+                persistMetadata()
                 player.stop()
                 finish()
             }
@@ -217,7 +231,7 @@ class RecordViewModel(
                 recording(current) -> finish()
                 current.saved != null -> newDraft()
                 current.draft?.step == FlowStep.ChoosingKind -> dialog(RecordDialog.SIGN_OUT)
-                else -> {
+                else -> leaveMetadata {
                     player.stop()
                     apply(FlowEvent.Back)
                 }
@@ -225,7 +239,7 @@ class RecordViewModel(
             RecordIntent.RetryCatalog -> loadCatalog()
             RecordIntent.RetryDraft -> restore()
             RecordIntent.RequestSignOut -> dialog(RecordDialog.SIGN_OUT)
-            RecordIntent.SignOut -> {
+            RecordIntent.SignOut -> leaveMetadata {
                 finish()
                 player.stop()
                 auth.logout()
@@ -273,9 +287,45 @@ class RecordViewModel(
         }
     }
 
-    private suspend fun edit(change: (DraftMetadata) -> DraftMetadata) {
-        val metadata = state.value.draft?.metadata ?: return
-        apply(FlowEvent.MetadataChanged(change(metadata)))
+    private fun edit(change: (DraftMetadata) -> DraftMetadata) {
+        val current = state.value
+        val draft = current.draft ?: return
+        if (draft.step != FlowStep.EditingMetadata || current.dialog != null || leavingMetadata) return
+        val metadata = change(draft.metadata)
+        if (metadata == draft.metadata) return
+        mutableState.update { it.copy(draft = draft.copy(metadata = metadata), flowError = null) }
+        val revision = ++metadataRevision
+        metadataSave?.cancel()
+        metadataSave = viewModelScope.launch {
+            delay(300)
+            commands.trySend {
+                if (revision == metadataRevision) persistMetadata()
+            }
+        }
+    }
+
+    // All writes use the command worker. A write that suspended must never publish
+    // its snapshot over the form, which may already contain newer input.
+    private suspend fun persistMetadata() {
+        if (metadataRevision == savedMetadataRevision) return
+        val draft = state.value.draft ?: return
+        if (draft.step != FlowStep.EditingMetadata) return
+        val revision = metadataRevision
+        drafts.update(account, draft)
+        savedMetadataRevision = revision
+        mutableState.update {
+            if (it.problem == RecordProblem.STORAGE) it.copy(problem = null) else it
+        }
+    }
+
+    private suspend fun leaveMetadata(action: suspend () -> Unit) {
+        leavingMetadata = true
+        try {
+            persistMetadata()
+            action()
+        } finally {
+            leavingMetadata = false
+        }
     }
 
     private suspend fun start() {

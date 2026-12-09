@@ -8,6 +8,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
+import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
@@ -32,6 +33,34 @@ import kotlin.test.*
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class RecordViewModelTest {
+    @Test
+    fun twentyRapidEditsUpdateImmediatelyAndSaveOnce() = withFixture {
+        send(RecordIntent.ContinueKind)
+        val writesBefore = writes
+        val text = "Tletl cualli tonalli"
+        repeat(20) { index ->
+            val value = text.take(index + 1)
+            model.onIntent(RecordIntent.Edit(MetadataField.NAHUATL, value))
+            assertEquals(value, model.state.value.draft?.metadata?.nahuatlText)
+        }
+        assertEquals("", persisted?.metadata?.nahuatlText)
+        elapse(299)
+        assertEquals(writesBefore, writes)
+        elapse(1)
+        assertEquals(text, persisted?.metadata?.nahuatlText)
+        assertEquals(writesBefore + 1, writes)
+    }
+
+    @Test
+    fun backgroundAndBackFlushWithoutWaitingForDebounce() = withFixture {
+        send(RecordIntent.ContinueKind)
+        send(RecordIntent.Edit(MetadataField.NAHUATL, "Tletl"), RecordIntent.Background)
+        assertEquals("Tletl", persisted?.metadata?.nahuatlText)
+        send(RecordIntent.Edit(MetadataField.NAHUATL, "Atl"), RecordIntent.Back)
+        assertEquals("Atl", persisted?.metadata?.nahuatlText)
+        assertEquals(FlowStep.ChoosingKind, persisted?.step)
+    }
+
     @Test
     fun completesThreeTakesAndShowsUploadStatus() = withFixture {
         ready()
@@ -113,13 +142,14 @@ class RecordViewModelTest {
     private class Fixture(private val scope: TestScope) {
         var quality = RecordingQuality.OPTIMAL
         var persisted: RecordingDraft? = null
+        var writes = 0
         val uploads = MutableStateFlow<List<Submission>>(emptyList())
         lateinit var model: RecordViewModel
         private var owner = ViewModelStore()
         private var sequence = 0
         private val store = object : DraftStore {
             override suspend fun load(accountId: String) = persisted
-            override suspend fun save(accountId: String, draft: RecordingDraft) { persisted = draft }
+            override suspend fun save(accountId: String, draft: RecordingDraft) { writes++; persisted = draft }
             override suspend fun delete(accountId: String) { persisted = null }
         }
         private val files = object : DraftFiles {
@@ -163,9 +193,11 @@ class RecordViewModelTest {
         fun close() { owner.clear() }
         fun drain() = scope.runCurrent()
 
+        fun elapse(ms: Long) { scope.advanceTimeBy(ms); scope.runCurrent() }
+
         fun ready() {
+            send(RecordIntent.ContinueKind)
             send(
-                RecordIntent.ContinueKind,
                 RecordIntent.Edit(MetadataField.NAHUATL, "atl"),
                 RecordIntent.Translation(TranslationState.PENDING),
                 RecordIntent.Edit(MetadataField.CATEGORY, "otros"),
