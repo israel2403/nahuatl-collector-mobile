@@ -21,7 +21,7 @@ kotlin {
         minSdk = libs.versions.android.minSdk.get().toInt()
         compilerOptions { jvmTarget.set(JvmTarget.JVM_17) }
         androidResources { enable = true }
-        withHostTestBuilder { isIncludeAndroidResources = true }
+        withHostTestBuilder {}.configure { isIncludeAndroidResources = true }
     }
 
     listOf(iosArm64(), iosSimulatorArm64()).forEach {
