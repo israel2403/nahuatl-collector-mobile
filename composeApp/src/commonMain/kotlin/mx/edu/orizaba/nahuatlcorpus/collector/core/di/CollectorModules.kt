@@ -44,7 +44,7 @@ internal val appModule = module {
     viewModel { LoginViewModel(get()) }
     viewModel { (session: Session) -> HomeViewModel(session, get()) }
     viewModel { (accountId: String) -> RecordsViewModel(accountId, get(), get(), get(), get()) }
-    viewModel { (accountId: String) -> SyncViewModel(accountId, get()) }
+    viewModel { (accountId: String) -> SyncViewModel(accountId, get(), get()) }
     viewModel { (session: Session) -> ProfileViewModel(session, get(), get(), get(), get()) }
     viewModel { (session: Session) ->
         RecordViewModel(session, get(), get(), get(), get(), get(), get(), get(), get())

@@ -74,6 +74,24 @@ class BottomNavigationTest {
     }
 
     @Test
+    fun syncCopyFollowsTheCurrentAccountsAutoSendSetting() {
+        mount(submissions = listOf(Submission("pending", "atl", SubmissionState.QUEUED)))
+        compose.onNode(hasScrollToNodeAction()).performScrollToNode(hasText("Por enviar"))
+        compose.onNodeWithText("Por enviar").assertIsDisplayed()
+        tab("Sincronizar").performClick()
+        val manual = "Tus registros se quedan en el teléfono hasta que los envíes. Al enviarlos, el especialista podrá revisarlos."
+        val automatic = "Los registros se envían automáticamente cuando hay conexión a Internet."
+        compose.onNodeWithText(manual).assertExists()
+
+        tab("Perfil").performClick()
+        val switch = compose.onNode(SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Switch))
+        switch.performScrollTo().performClick()
+        tab("Sincronizar").performClick()
+        compose.onNodeWithText(automatic).assertExists()
+        compose.onNodeWithText(manual).assertDoesNotExist()
+    }
+
+    @Test
     fun opensFullScreenRecordingAndBackReturnsToInicio() {
         mount()
         openRecording()
@@ -159,7 +177,12 @@ class BottomNavigationTest {
 
     private fun tab(name: String) = compose.onNode(tabRole and hasText(name))
 
-    private fun mount(draft: RecordingDraft? = null, signedIn: Boolean = true, twoAccounts: Boolean = false) {
+    private fun mount(
+        draft: RecordingDraft? = null,
+        signedIn: Boolean = true,
+        twoAccounts: Boolean = false,
+        submissions: List<Submission> = emptyList(),
+    ) {
         val account = Session("account", "Ana García", "ana@example.invalid", setOf(mx.edu.orizaba.nahuatlcorpus.shared.domain.Role.CONTRIBUTOR))
         val other = account.copy(accountId = "other", fullname = "Luis García", email = "luis@example.invalid")
         val auth = object : AuthRepository {
@@ -186,7 +209,7 @@ class BottomNavigationTest {
             override suspend fun deleteAllExcept(accountId: String, keep: Set<String>) = Unit
         }
         val queue = object : SubmissionQueue {
-            override fun submissions(accountId: String) = MutableStateFlow<List<Submission>>(emptyList())
+            override fun submissions(accountId: String) = MutableStateFlow(submissions)
             override suspend fun enqueue(accountId: String, draft: RecordingDraft) = Unit
             override suspend fun send(accountId: String, ids: Collection<String>) = Unit
             override suspend fun sendAll(accountId: String) = Unit

@@ -195,6 +195,7 @@
     <string name="records_empty_sent">Aún no tienes registros enviados.</string>
     <string name="records_empty_problems">No tienes registros con problemas.</string>
     <string name="sync_info">Los registros se envían automáticamente cuando hay conexión a Internet.</string>
+    <string name="sync_info_manual">Tus registros se quedan en el teléfono hasta que los envíes. Al enviarlos, el especialista podrá revisarlos.</string>
     <string name="sync_now">Sincronizar ahora</string>
     <string name="sync_retrying">Intentando enviar ahora…</string>
     <string name="sync_retry_failed">No se pudo iniciar el envío. Intenta de nuevo.</string>
@@ -233,7 +234,7 @@
     <string name="saved_phone_hint">Envíalo desde Sincronizar cuando quieras que el especialista lo revise.</string>
     <string name="saved_chip">Guardado</string>
     <string name="saved_count_label">Guardados</string>
-    <string name="sending_count_label">Por enviar/Enviando</string>
+    <string name="sending_count_label">Por enviar</string>
     <string name="saved_banner">Tienes %1$d registros guardados sin enviar</string>
     <string name="send_now">Enviar ahora</string>
     <string name="send_one">Enviar</string>

@@ -19,7 +19,7 @@ import org.jetbrains.compose.resources.stringResource
 internal fun SyncScreen(state: SyncState, scroll: LazyListState, onIntent: (SyncIntent) -> Unit) {
     TabPage(scroll) {
         item { TabHeading(stringResource(Res.string.tab_sync)) }
-        item { Text(stringResource(Res.string.sync_info)) }
+        item { Text(stringResource(if (state.autoSend) Res.string.sync_info else Res.string.sync_info_manual)) }
         item { SubmissionCounts(state.summary) }
         if (state.saved.isNotEmpty()) {
             item { TabHeading(stringResource(Res.string.saved_count_label)) }

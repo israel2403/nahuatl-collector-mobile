@@ -11,6 +11,8 @@ import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import mx.edu.orizaba.nahuatlcorpus.collector.data.upload.Submission
+import mx.edu.orizaba.nahuatlcorpus.collector.data.upload.AutoSendSettings
+import mx.edu.orizaba.nahuatlcorpus.collector.data.upload.MemoryAutoSendSettings
 import mx.edu.orizaba.nahuatlcorpus.collector.data.upload.SubmissionQueue
 import mx.edu.orizaba.nahuatlcorpus.collector.data.upload.SubmissionState
 import mx.edu.orizaba.nahuatlcorpus.collector.data.upload.SubmissionSummary
@@ -23,6 +25,7 @@ internal data class SyncState(
     val requesting: Boolean = false,
     val saved: List<Submission> = emptyList(),
     val selectedIds: Set<String> = emptySet(),
+    val autoSend: Boolean = false,
 ) {
     val canRetry: Boolean get() = !requesting && unsent.any { it.canRetry }
 }
@@ -34,17 +37,21 @@ internal sealed interface SyncIntent {
 }
 internal enum class SyncEffect { RETRYING, FAILED }
 
-internal class SyncViewModel(private val accountId: String, private val queue: SubmissionQueue) : ViewModel() {
+internal class SyncViewModel(
+    private val accountId: String,
+    private val queue: SubmissionQueue,
+    settings: AutoSendSettings = MemoryAutoSendSettings(),
+) : ViewModel() {
     private val requesting = MutableStateFlow(false)
     private val excluded = MutableStateFlow<Set<String>>(emptySet())
     private val messages = Channel<SyncEffect>(Channel.BUFFERED)
     val effects = messages.receiveAsFlow()
-    val state = combine(queue.submissions(accountId), requesting, excluded) { items, busy, unchecked ->
+    val state = combine(queue.submissions(accountId), requesting, excluded, settings.observe(accountId)) { items, busy, unchecked, autoSend ->
         val saved = items.filter { it.state == SubmissionState.SAVED }.newestFirst()
         SyncState(SubmissionSummary.of(items),
             items.filter { it.state != SubmissionState.SUBMITTED && it.state != SubmissionState.SAVED }.newestFirst(),
-            busy, saved, saved.map { it.contributionId }.filterNot { it in unchecked }.toSet())
-    }.stateIn(viewModelScope, SharingStarted.Eagerly, SyncState())
+            busy, saved, saved.map { it.contributionId }.filterNot { it in unchecked }.toSet(), autoSend)
+    }.stateIn(viewModelScope, SharingStarted.Eagerly, SyncState(autoSend = settings.enabled(accountId)))
 
     fun onIntent(intent: SyncIntent) {
         when (intent) {

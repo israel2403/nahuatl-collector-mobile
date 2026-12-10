@@ -1,6 +1,7 @@
 package mx.edu.orizaba.nahuatlcorpus.collector.platform
 
 import android.content.Context
+import android.content.SharedPreferences
 import android.content.pm.PackageManager
 import android.os.Build
 import io.ktor.client.HttpClient
@@ -14,6 +15,9 @@ import kotlin.time.Clock
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.channels.awaitClose
+import kotlinx.coroutines.flow.callbackFlow
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import mx.edu.orizaba.nahuatlcorpus.collector.data.auth.RemoteAuthRepository
@@ -62,6 +66,15 @@ internal class CollectorServices private constructor(context: Context) {
     val autoSend = object : AutoSendSettings {
         private val preferences = app.getSharedPreferences("submission_preferences", Context.MODE_PRIVATE)
         override fun enabled(accountId: String): Boolean = preferences.getBoolean(accountId, false)
+        override fun observe(accountId: String) = callbackFlow {
+            val listener = SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
+                if (key == accountId) trySend(enabled(accountId))
+            }
+            preferences.registerOnSharedPreferenceChangeListener(listener)
+            trySend(enabled(accountId))
+            awaitClose { preferences.unregisterOnSharedPreferenceChangeListener(listener) }
+        }.distinctUntilChanged()
+
         override suspend fun set(accountId: String, enabled: Boolean) {
             withContext(Dispatchers.IO) { check(preferences.edit().putBoolean(accountId, enabled).commit()) }
         }
