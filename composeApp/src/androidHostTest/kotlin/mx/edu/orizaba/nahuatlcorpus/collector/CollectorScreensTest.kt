@@ -58,6 +58,25 @@ class CollectorScreensTest {
         compose.runOnIdle { assertEquals(RecordIntent.RequestDeleteTake(1), intent) }
     }
     @Test
+    fun clippedReviewShowsWarningAndOffersRetryOrConfirmation() {
+        val draft = RecordingDraft(
+            "draft", step = FlowStep.Take(1, TakePhase.REVIEWING),
+            takes = mapOf(1 to DraftTake(1, "clipped.wav", TakeState.UNREVIEWED, 500,
+                TakeAnalysis("hash", 1300, 0.0, true, RecordingQuality.CLIPPED))),
+        )
+        var intent: RecordIntent? = null
+        compose.setContent {
+            TepetlTheme { RecordScreen(RecordState(draft = draft, initialLoading = false)) { intent = it } }
+        }
+        compose.onNodeWithText("La toma salió saturada").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText("Tu voz se grabó demasiado fuerte y se distorsionó. Aleja un poco el teléfono o habla más bajo y vuelve a grabarla.").assertExists()
+        compose.onNodeWithText("Volver a grabar").performScrollTo().performClick()
+        compose.runOnIdle { assertEquals(RecordIntent.RetryClippedTake, intent) }
+        compose.onNodeWithText("Usar de todos modos").performScrollTo().performClick()
+        compose.runOnIdle { assertEquals(RecordIntent.ConfirmTake, intent) }
+    }
+
+    @Test
     fun savedShowsPlaceholderThenPublicCodeWithoutExposingUuid() {
         val uuid = "54c3855a-7319-4b8c-a833-bd5831888bdf"
         val state = mutableStateOf(RecordState(saved = RecordingDraft(uuid), initialLoading = false))
@@ -139,7 +158,7 @@ class CollectorScreensTest {
     @Test
     fun takesOverviewShowsPendingRowsAndNumberedDeleteDialog() {
         val first = DraftTake(1, "one.wav", TakeState.CONFIRMED, 500,
-            TakeAnalysis("one", 1800, -6.0, false, RecordingQuality.OPTIMAL))
+            TakeAnalysis("one", 1800, 0.0, true, RecordingQuality.CLIPPED))
         val draft = RecordingDraft("draft", step = FlowStep.Overview(FlowStep.Take(2, TakePhase.READY)), takes = mapOf(1 to first))
         val state = mutableStateOf(RecordState(draft = draft, initialLoading = false))
         var intent: RecordIntent? = null
@@ -153,6 +172,7 @@ class CollectorScreensTest {
             }
         }
         compose.onNodeWithText("Tus tomas").assertExists()
+        compose.onNodeWithText("Saturada").assertExists()
         for (number in 1..3) compose.onNodeWithText("Toma $number").assertExists()
         compose.onAllNodesWithText("Pendiente").assertCountEquals(2)
         compose.onNodeWithContentDescription("Reproducir toma 2").assertDoesNotExist()

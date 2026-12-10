@@ -139,6 +139,49 @@ class RecordViewModelTest {
     }
 
     @Test
+    fun clippedTakeCanBeKeptAfterReview() = withFixture {
+        quality = RecordingQuality.CLIPPED
+        ready()
+        send(RecordIntent.Start, RecordIntent.Stop)
+        assertTrue(model.state.value.reviewingClippedTake)
+
+        send(RecordIntent.ConfirmTake)
+
+        assertEquals(FlowStep.Take(2, TakePhase.READY), persisted?.step)
+        assertEquals(true, persisted?.confirmedTakes?.single()?.analysis?.clipped)
+        assertFalse(model.state.value.reviewingClippedTake)
+        assertTrue(deleted.isEmpty())
+    }
+
+    @Test
+    fun retryingAClippedTakeDeletesItWithoutADialog() = withFixture {
+        quality = RecordingQuality.CLIPPED
+        ready()
+        send(RecordIntent.Start, RecordIntent.Stop)
+        val file = requireNotNull(persisted?.takes?.get(1)).filePath
+
+        send(RecordIntent.RetryClippedTake)
+
+        assertEquals(FlowStep.Take(1, TakePhase.READY), persisted?.step)
+        assertTrue(persisted?.takes.orEmpty().isEmpty())
+        assertEquals(listOf(file), deleted)
+        assertNull(model.state.value.dialog)
+        assertFalse(model.state.value.reviewingClippedTake)
+    }
+
+    @Test
+    fun loudnessHintFollowsRecorderLevelsAndClearsWhenRecordingStops() = withFixture {
+        ready()
+        send(RecordIntent.Start)
+        feed(250, -1.0)
+        assertFalse(model.state.value.loudnessHint)
+        feed(50, -1.0)
+        assertTrue(model.state.value.loudnessHint)
+        send(RecordIntent.Stop)
+        assertFalse(model.state.value.loudnessHint)
+    }
+
+    @Test
     fun silentTakeCannotBeConfirmed() = withFixture {
         quality = RecordingQuality.SILENT
         ready()
@@ -317,7 +360,7 @@ class RecordViewModelTest {
                 DraftRepository(store, files, { "draft-${++sequence}" }, { 1L }),
                 DemoCatalogRepository(listOf(CatalogItem("otros", "Otros")), listOf(CatalogItem("otra", "Otra"))),
                 recorder, object : TakeAnalyzer {
-                    override suspend fun analyze(filePath: String) = TakeAnalysis(filePath, 1400, -6.0, false, quality, prosody)
+                    override suspend fun analyze(filePath: String) = TakeAnalysis(filePath, 1400, -6.0, quality == RecordingQuality.CLIPPED, quality, prosody)
                     override suspend fun analyzeRecording(filePath: String) = AnalyzedRecording(analyze(filePath), 125)
                 }, player,
                 DraftAudioPaths { _, id, take -> "$id/$take.wav" }, MicrophonePermission { true }, queue,

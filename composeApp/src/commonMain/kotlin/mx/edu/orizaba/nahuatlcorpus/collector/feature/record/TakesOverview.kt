@@ -50,6 +50,10 @@ internal fun TakesOverview(state: RecordState, draft: RecordingDraft, onIntent: 
                         }
                     }
                 }
+                if (take.analysis?.clipped == true) {
+                    Pill(stringResource(Res.string.clipped_badge),
+                        TepetlColors.errorContainer, TepetlColors.onErrorContainer, small = true)
+                }
                 TakeWarning(style, draft.takeVariation(number))
                 Action(
                     stringResource(Res.string.delete_retry), { onIntent(RecordIntent.RequestDeleteTake(number)) },

@@ -82,6 +82,12 @@ internal fun RecordingScreen(state: RecordState, draft: RecordingDraft, style: T
             verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Text(stringResource(Res.string.timer, clock(state.elapsedMs), clock(LIMIT_MS)),
                 style = MaterialTheme.typography.headlineSmall.copy(fontFeatureSettings = "tnum"))
+            if (state.loudnessHint) {
+                Text(stringResource(Res.string.recording_too_loud),
+                    Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+                    style = MaterialTheme.typography.labelMedium, color = TepetlColors.error,
+                    textAlign = TextAlign.Center)
+            }
             val announced = state.elapsedMs / 10_000L * 10_000L
             if (announced > 0) {
                 val description = stringResource(Res.string.timer, clock(announced), clock(LIMIT_MS))
@@ -113,6 +119,7 @@ internal fun RecordingScreen(state: RecordState, draft: RecordingDraft, style: T
 internal fun ReviewScreen(state: RecordState, draft: RecordingDraft, step: FlowStep.Take, onIntent: (RecordIntent) -> Unit) {
     val analysis = draft.takes[step.number]?.analysis
     val quality = analysis?.quality
+    val clipped = state.reviewingClippedTake
     val playable = analysis != null && !state.busy
     val finished = quality?.canConfirm == true
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -182,11 +189,29 @@ internal fun ReviewScreen(state: RecordState, draft: RecordingDraft, step: FlowS
     Text(stringResource(Res.string.check_audio), Modifier.fillMaxWidth().padding(horizontal = 8.dp),
         style = MaterialTheme.typography.titleMedium, textAlign = TextAlign.Center)
     TakeWarning(step.style, draft.takeVariation(step.number))
+    if (clipped) {
+        Panel(TepetlColors.errorContainer, spacing = 4.dp) {
+            Text(stringResource(Res.string.clipped_title), style = MaterialTheme.typography.titleMedium,
+                color = TepetlColors.onErrorContainer)
+            Text(stringResource(Res.string.clipped_guidance), style = MaterialTheme.typography.bodyMedium,
+                color = TepetlColors.onErrorContainer)
+        }
+    }
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Action(stringResource(Res.string.confirm), { onIntent(RecordIntent.ConfirmTake) },
-            enabled = playable && finished, symbol = Res.drawable.ms_check)
-        Action(stringResource(Res.string.delete_retry), { onIntent(RecordIntent.RequestDeleteTake(step.number)) }, enabled = !state.busy,
-            symbol = Res.drawable.ms_mic, color = TepetlColors.errorContainer, ink = TepetlColors.onErrorContainer)
+        if (clipped) {
+            Action(stringResource(Res.string.retry_clipped_take), { onIntent(RecordIntent.RetryClippedTake) },
+                enabled = !state.busy, symbol = Res.drawable.ms_mic)
+            TextButton(onClick = { onIntent(RecordIntent.ConfirmTake) }, enabled = playable && finished,
+                modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) {
+                Text(stringResource(Res.string.use_clipped_take))
+            }
+        } else {
+            Action(stringResource(Res.string.confirm), { onIntent(RecordIntent.ConfirmTake) },
+                enabled = playable && finished, symbol = Res.drawable.ms_check)
+            Action(stringResource(Res.string.delete_retry), { onIntent(RecordIntent.RequestDeleteTake(step.number)) },
+                enabled = !state.busy, symbol = Res.drawable.ms_mic,
+                color = TepetlColors.errorContainer, ink = TepetlColors.onErrorContainer)
+        }
         TextButton(onClick = { onIntent(RecordIntent.Back) }, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) {
             Text(stringResource(Res.string.cancel), style = MaterialTheme.typography.labelMedium, color = TepetlColors.onSurfaceVariant)
         }

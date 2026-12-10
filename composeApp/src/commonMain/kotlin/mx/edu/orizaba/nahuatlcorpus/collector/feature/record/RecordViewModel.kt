@@ -31,6 +31,7 @@ import mx.edu.orizaba.nahuatlcorpus.collector.feature.record.domain.RecordingFlo
 import mx.edu.orizaba.nahuatlcorpus.collector.feature.record.domain.SilenceKind
 import mx.edu.orizaba.nahuatlcorpus.collector.feature.record.domain.SilencePrompt
 import mx.edu.orizaba.nahuatlcorpus.collector.feature.record.domain.SpeechEvent
+import mx.edu.orizaba.nahuatlcorpus.collector.feature.record.domain.LoudnessHint
 import mx.edu.orizaba.nahuatlcorpus.collector.feature.record.domain.SpeechWatch
 import mx.edu.orizaba.nahuatlcorpus.collector.feature.record.domain.TakePhase
 import mx.edu.orizaba.nahuatlcorpus.collector.feature.record.domain.TakeState
@@ -63,6 +64,7 @@ data class RecordState(
     val levels: List<Float> = emptyList(),
     val elapsedMs: Long = 0,
     val silencePrompt: SilencePrompt? = null,
+    val loudnessHint: Boolean = false,
     val positionMs: Long? = null,
     val playingTake: Int? = null,
     val flowError: FlowError? = null,
@@ -70,7 +72,13 @@ data class RecordState(
     val submission: SubmissionState = SubmissionState.SAVED,
     val submissionProblem: String? = null,
     val publicCode: String? = null,
-)
+) {
+    val reviewingClippedTake: Boolean
+        get() {
+            val take = draft?.step as? FlowStep.Take ?: return false
+            return take.phase == TakePhase.REVIEWING && draft.takes[take.number]?.analysis?.clipped == true
+        }
+}
 
 sealed interface RecordIntent {
     data class SelectKind(val kind: ContributionKind) : RecordIntent
@@ -86,6 +94,7 @@ sealed interface RecordIntent {
     data object OpenTakes : RecordIntent
     data object ContinueTakes : RecordIntent
     data object ConfirmTake : RecordIntent
+    data object RetryClippedTake : RecordIntent
     data class RequestDeleteTake(val number: Int) : RecordIntent
     data object DeleteTake : RecordIntent
     data object ContinueDraft : RecordIntent
@@ -238,6 +247,13 @@ class RecordViewModel(
             RecordIntent.ConfirmTake -> {
                 stopPlayback()
                 apply(FlowEvent.TakeConfirmed)
+            }
+            RecordIntent.RetryClippedTake -> {
+                val step = current.draft?.step as? FlowStep.Take
+                if (current.dialog == null && step != null && current.reviewingClippedTake) {
+                    stopPlayback()
+                    apply(FlowEvent.RemoveTake(step.number))
+                }
             }
             is RecordIntent.RequestDeleteTake -> {
                 val draft = current.draft
@@ -401,6 +417,7 @@ class RecordViewModel(
 
     private fun watchSpeech() {
         val watch = SpeechWatch()
+        var loudness = LoudnessHint()
         speechWatch = watch
         speechJob = viewModelScope.launch(start = CoroutineStart.UNDISPATCHED) {
             recorder.levelsDb.collect { chunk ->
@@ -408,6 +425,8 @@ class RecordViewModel(
                 // from a previous recording after the worker has moved on.
                 commands.trySend {
                     if (speechWatch === watch && recording(state.value)) {
+                        loudness = loudness.accept(chunk.dbfs, chunk.elapsedMs)
+                        mutableState.update { it.copy(loudnessHint = loudness.visible) }
                         when (val event = watch.accept(chunk.dbfs, chunk.elapsedMs)) {
                             is SpeechEvent.Warning -> mutableState.update { it.copy(silencePrompt = event.prompt) }
                             SpeechEvent.Resumed -> mutableState.update { it.copy(silencePrompt = null) }
@@ -424,7 +443,7 @@ class RecordViewModel(
         speechJob?.cancel()
         speechJob = null
         speechWatch = null
-        mutableState.update { it.copy(silencePrompt = null) }
+        mutableState.update { it.copy(silencePrompt = null, loudnessHint = false) }
     }
 
     private suspend fun finish(discardForSilence: Boolean = false) {

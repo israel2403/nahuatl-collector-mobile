@@ -243,4 +243,10 @@
     <string name="no_saved_to_send">No tienes registros guardados sin enviar.</string>
     <string name="auto_send">Enviar automáticamente al guardar</string>
     <string name="auto_send_error">No se pudo guardar la preferencia. Intenta de nuevo.</string>
+    <string name="clipped_title">La toma salió saturada</string>
+    <string name="clipped_guidance">Tu voz se grabó demasiado fuerte y se distorsionó. Aleja un poco el teléfono o habla más bajo y vuelve a grabarla.</string>
+    <string name="retry_clipped_take">Volver a grabar</string>
+    <string name="use_clipped_take">Usar de todos modos</string>
+    <string name="clipped_badge">Saturada</string>
+    <string name="recording_too_loud">Muy fuerte: aleja el teléfono</string>
 </resources>
