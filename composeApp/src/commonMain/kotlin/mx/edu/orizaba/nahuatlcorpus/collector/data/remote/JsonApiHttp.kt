@@ -5,6 +5,7 @@ import io.ktor.client.request.header
 import io.ktor.client.request.request
 import io.ktor.client.request.setBody
 import io.ktor.client.statement.HttpResponse
+import io.ktor.client.call.body
 import io.ktor.client.statement.bodyAsText
 import io.ktor.http.ContentType
 import io.ktor.http.HttpHeaders
@@ -21,7 +22,13 @@ import mx.edu.orizaba.nahuatlcorpus.shared.jsonapi.JsonApiJson
 import mx.edu.orizaba.nahuatlcorpus.shared.jsonapi.Outcome
 
 /** A successful response: its status, parsed JSON:API body (null when empty) and ETag. */
-data class ApiResponse(val status: Int, val document: JsonApiDocument?, val etag: String? = null)
+data class ApiResponse(
+    val status: Int,
+    val document: JsonApiDocument?,
+    val etag: String? = null,
+    /** Body of a successful non-JSON response (for example `audio/wav`). */
+    val bytes: ByteArray? = null,
+)
 
 /** One request to the API gateway. [body] is a factory so the request can be sent again after a token renewal. */
 data class ApiRequest(
@@ -63,11 +70,20 @@ class JsonApiHttp(private val client: HttpClient, baseUrl: String) {
             // Offline, DNS, TLS, timeouts: all worth a later retry; the message is not shown to users.
             return Outcome.Failure(ApiFailure.Transient(failure::class.simpleName ?: "network"))
         }
-        return classify(response)
+        return classify(response, binary = request.accept != JSON_API_MEDIA_TYPE)
     }
 
-    private suspend fun classify(response: HttpResponse): Outcome<ApiResponse, ApiFailure> {
+    private suspend fun classify(response: HttpResponse, binary: Boolean): Outcome<ApiResponse, ApiFailure> {
         val status = response.status.value
+        if (binary && status in 200..299) {
+            return try {
+                Outcome.Success(ApiResponse(status, null, response.headers[HttpHeaders.ETag], response.body<ByteArray>()))
+            } catch (failure: CancellationException) {
+                throw failure
+            } catch (failure: Exception) {
+                Outcome.Failure(ApiFailure.Transient(failure::class.simpleName ?: "network"))
+            }
+        }
         val text = try {
             response.bodyAsText()
         } catch (failure: CancellationException) {

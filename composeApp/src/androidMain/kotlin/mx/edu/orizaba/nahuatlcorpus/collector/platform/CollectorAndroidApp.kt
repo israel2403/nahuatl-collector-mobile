@@ -23,6 +23,7 @@ import mx.edu.orizaba.nahuatlcorpus.collector.data.catalog.CatalogRepository
 import mx.edu.orizaba.nahuatlcorpus.collector.data.draft.DraftFiles
 import mx.edu.orizaba.nahuatlcorpus.collector.data.local.CollectorDatabase
 import mx.edu.orizaba.nahuatlcorpus.collector.data.upload.SubmissionQueue
+import mx.edu.orizaba.nahuatlcorpus.collector.data.upload.RecordAudio
 import mx.edu.orizaba.nahuatlcorpus.collector.feature.profile.AppVersion
 import org.koin.core.KoinApplication
 import org.koin.core.module.Module
@@ -60,6 +61,7 @@ fun CollectorAndroidApp(onExit: () -> Unit) {
             }
             single<CatalogRepository> { services.catalog }
             single<SubmissionQueue> { services.queue }
+            single<RecordAudio> { services.recordAudio }
             single<AudioRecorder> { AndroidAudioRecorder(context, audioScope) }
             single<TakeAnalyzer> { WavTakeAnalyzer() }
             single<AudioPlayer> { AndroidAudioPlayer(audioScope) } onClose { it?.stop() }

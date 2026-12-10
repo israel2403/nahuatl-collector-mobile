@@ -205,4 +205,24 @@
     <string name="daily_goal_phrases">Frases</string>
     <string name="daily_goal_progress">%1$d de %2$d</string>
     <string name="daily_goal_reached">Meta cumplida</string>
+    <string name="dismiss">Cerrar</string>
+    <string name="records_search_label">Buscar registros</string>
+    <string name="records_search_hint">Buscar por palabra o ID</string>
+    <string name="records_unsynced">%1$d por sincronizar</string>
+    <string name="records_sync_now">Sincronizar pendientes</string>
+    <string name="records_synced">Sincronizado</string>
+    <string name="records_not_synced">Sin sincronizar</string>
+    <string name="records_syncing">Sincronizando</string>
+    <string name="records_filter_word">Palabra</string>
+    <string name="records_filter_phrase">Frase</string>
+    <string name="records_play">Escuchar «%1$s»</string>
+    <string name="records_stop">Detener «%1$s»</string>
+    <string name="records_audio_unavailable">No se pudo cargar el audio. Revisa tu conexión e inténtalo de nuevo.</string>
+    <string name="records_empty_search">Ningún registro coincide con tu búsqueda.</string>
+    <string name="records_empty_words">Aún no tienes palabras registradas.</string>
+    <string name="records_empty_phrases">Aún no tienes frases registradas.</string>
+    <plurals name="records_takes">
+        <item quantity="one">%1$d de 3 tomas</item>
+        <item quantity="other">%1$d de 3 tomas</item>
+    </plurals>
 </resources>

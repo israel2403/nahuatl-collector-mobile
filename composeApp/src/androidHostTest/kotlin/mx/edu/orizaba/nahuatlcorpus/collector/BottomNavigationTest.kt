@@ -66,11 +66,11 @@ class BottomNavigationTest {
             compose.onNode(hasText(name) and SemanticsMatcher.keyIsDefined(SemanticsProperties.Heading)).assertExists()
         }
         tab("Registros").performClick()
-        compose.onNodeWithText("Con problema").performClick().assertIsSelected()
+        compose.onNodeWithText("Frase").performClick().assertIsSelected()
         compose.runOnIdle { requireNotNull(dispatchBack).invoke() }
         tab("Inicio").assertIsSelected()
         tab("Registros").performClick()
-        compose.onNodeWithText("Con problema").assertIsSelected()
+        compose.onNodeWithText("Frase").assertIsSelected()
     }
 
     @Test
@@ -181,6 +181,7 @@ class BottomNavigationTest {
             single<DraftAudioPaths> { DraftAudioPaths { _, _, _ -> "take.wav" } }
             single<MicrophonePermission> { MicrophonePermission { true } }
             single<SubmissionQueue> { queue }
+            single<RecordAudio> { RecordAudio { null } }
             single { AppVersion("0.1.0") }
         }
         val application = koinApplication { modules(appModule, platform) }

@@ -18,6 +18,7 @@ import mx.edu.orizaba.nahuatlcorpus.collector.data.draft.RoomDraftStore
 import mx.edu.orizaba.nahuatlcorpus.collector.data.local.CollectorDatabase
 import mx.edu.orizaba.nahuatlcorpus.collector.data.upload.SubmissionQueue
 import mx.edu.orizaba.nahuatlcorpus.collector.feature.home.HomeViewModel
+import mx.edu.orizaba.nahuatlcorpus.collector.data.upload.RecordAudio
 import mx.edu.orizaba.nahuatlcorpus.collector.feature.records.RecordsViewModel
 import mx.edu.orizaba.nahuatlcorpus.collector.feature.sync.SyncViewModel
 import mx.edu.orizaba.nahuatlcorpus.collector.feature.profile.ProfileViewModel
@@ -40,7 +41,7 @@ internal val appModule = module {
     single { DraftRepository(get(), get(), { Uuid.random().toString() }, { Clock.System.now().toEpochMilliseconds() }) }
     viewModel { LoginViewModel(get()) }
     viewModel { (session: Session) -> HomeViewModel(session, get()) }
-    viewModel { (accountId: String) -> RecordsViewModel(accountId, get(), get()) }
+    viewModel { (accountId: String) -> RecordsViewModel(accountId, get(), get(), get(), get()) }
     viewModel { (accountId: String) -> SyncViewModel(accountId, get()) }
     viewModel { (session: Session) -> ProfileViewModel(session, get(), get(), get()) }
     viewModel { (session: Session) ->
@@ -57,4 +58,5 @@ internal fun demoModule(name: String, categories: List<CatalogItem>, variants: L
     single<TakeAnalyzer> { DemoTakeAnalyzer(get()) }
     single<AudioPlayer> { DemoAudioPlayer(get(), get(), get()) }
     single<SubmissionQueue> { DemoSubmissionQueue(get(), get()) }
+    single<RecordAudio> { RecordAudio { it.takeFiles.firstOrNull() } }
 }

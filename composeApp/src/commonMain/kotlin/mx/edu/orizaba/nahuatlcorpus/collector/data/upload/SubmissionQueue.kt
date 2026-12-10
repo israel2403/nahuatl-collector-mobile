@@ -18,6 +18,10 @@ data class Submission(
     val createdAt: Long = 0,
     /** Word or phrase; null for rows whose snapshot cannot be read. */
     val kind: ContributionKind? = null,
+    val spanishText: String? = null,
+    val takeCount: Int = 0,
+    /** Audio kept on the phone until the server has it, in take order; empty once sent. */
+    val takeFiles: List<String> = emptyList(),
 )
 
 /**

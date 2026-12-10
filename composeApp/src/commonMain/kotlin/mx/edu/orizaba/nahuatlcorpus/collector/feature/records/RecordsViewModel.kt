@@ -3,40 +3,178 @@ package mx.edu.orizaba.nahuatlcorpus.collector.feature.records
 import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+import mx.edu.orizaba.nahuatlcorpus.collector.data.upload.RecordAudio
 import mx.edu.orizaba.nahuatlcorpus.collector.data.upload.Submission
 import mx.edu.orizaba.nahuatlcorpus.collector.data.upload.SubmissionFilter
 import mx.edu.orizaba.nahuatlcorpus.collector.data.upload.SubmissionQueue
+import mx.edu.orizaba.nahuatlcorpus.collector.data.upload.SubmissionState
+import mx.edu.orizaba.nahuatlcorpus.collector.data.upload.canRetry
 import mx.edu.orizaba.nahuatlcorpus.collector.data.upload.newestFirst
+import mx.edu.orizaba.nahuatlcorpus.collector.platform.AudioPlayer
+import mx.edu.orizaba.nahuatlcorpus.shared.domain.ContributionKind
+
+/** Chips on the Registros tab: upload state or record type, one at a time. */
+internal enum class RecordsFilter {
+    ALL, PENDING, SENT, WORD, PHRASE, PROBLEMS;
+
+    fun matches(item: Submission): Boolean = when (this) {
+        ALL -> true
+        PENDING -> SubmissionFilter.PENDING.matches(item)
+        SENT -> SubmissionFilter.SENT.matches(item)
+        WORD -> item.kind == ContributionKind.WORD
+        PHRASE -> item.kind == ContributionKind.PHRASE
+        PROBLEMS -> SubmissionFilter.PROBLEMS.matches(item)
+    }
+
+    companion object {
+        fun of(filter: SubmissionFilter): RecordsFilter = valueOf(filter.name)
+    }
+}
 
 internal data class RecordsState(
-    val filter: SubmissionFilter = SubmissionFilter.ALL,
+    val filter: RecordsFilter = RecordsFilter.ALL,
+    val query: String = "",
     val items: List<Submission> = emptyList(),
+    /** Records waiting to be sent (queued, uploading or retryable). */
+    val unsynced: Int = 0,
+    /** Whether any record needs attention; the "Con problema" chip only shows then. */
+    val hasProblems: Boolean = false,
+    val hasRecords: Boolean = false,
+    val syncing: Boolean = false,
+    val loading: String? = null,
+    val playing: String? = null,
+    val audioUnavailable: Boolean = false,
 )
 
 internal sealed interface RecordsIntent {
-    data class Filter(val value: SubmissionFilter) : RecordsIntent
+    data class Filter(val value: RecordsFilter) : RecordsIntent
+    data class Search(val query: String) : RecordsIntent
+    data object SyncNow : RecordsIntent
+    data class Play(val item: Submission) : RecordsIntent
+    data object DismissAudioMessage : RecordsIntent
     data object Record : RecordsIntent
 }
 
+private data class Playback(val loading: String? = null, val selected: String? = null, val unavailable: Boolean = false)
+
 internal class RecordsViewModel(
-    accountId: String,
-    queue: SubmissionQueue,
+    private val accountId: String,
+    private val queue: SubmissionQueue,
+    private val player: AudioPlayer,
+    private val audio: RecordAudio,
     private val savedState: SavedStateHandle = SavedStateHandle(),
 ) : ViewModel() {
-    private val filter = savedState.getStateFlow(FILTER_KEY, SubmissionFilter.ALL.name).map { name ->
-        SubmissionFilter.entries.firstOrNull { it.name == name } ?: SubmissionFilter.ALL
+    private val filter = savedState.getStateFlow(FILTER_KEY, RecordsFilter.ALL.name).map { name ->
+        RecordsFilter.entries.firstOrNull { it.name == name } ?: RecordsFilter.ALL
     }
-    val state = combine(queue.submissions(accountId), filter) { items, selected ->
-        RecordsState(selected, items.filter(selected::matches).newestFirst())
+    private val query = savedState.getStateFlow(QUERY_KEY, "")
+    private val syncing = MutableStateFlow(false)
+    private val playback = MutableStateFlow(Playback())
+
+    private val listed = combine(queue.submissions(accountId), filter, query) { all, selected, text ->
+        Listing(all, selected, text, all.filter { selected.matches(it) && it.matchesSearch(text) }.newestFirst())
+    }
+
+    val state = combine(listed, syncing, playback, player.positionMs) { list, isSyncing, play, position ->
+        RecordsState(
+            filter = list.filter, query = list.query, items = list.shown,
+            unsynced = list.all.count { it.state == SubmissionState.UPLOADING || it.canRetry },
+            hasProblems = list.all.any { it.state == SubmissionState.NEEDS_ATTENTION },
+            hasRecords = list.all.isNotEmpty(),
+            syncing = isSyncing,
+            loading = play.loading,
+            playing = play.selected?.takeIf { position != null },
+            audioUnavailable = play.unavailable,
+        )
     }.stateIn(viewModelScope, SharingStarted.Eagerly, RecordsState())
 
-    fun onIntent(intent: RecordsIntent.Filter) {
-        savedState[FILTER_KEY] = intent.value.name
+    fun onIntent(intent: RecordsIntent) {
+        when (intent) {
+            is RecordsIntent.Filter -> savedState[FILTER_KEY] = intent.value.name
+            is RecordsIntent.Search -> savedState[QUERY_KEY] = intent.query
+            RecordsIntent.SyncNow -> syncNow()
+            is RecordsIntent.Play -> toggle(intent.item)
+            RecordsIntent.DismissAudioMessage -> playback.update { it.copy(unavailable = false) }
+            RecordsIntent.Record -> Unit // handled by the navigation shell
+        }
     }
 
-    private companion object { const val FILTER_KEY = "records_filter" }
+    private fun syncNow() {
+        if (syncing.value) return
+        syncing.value = true
+        viewModelScope.launch {
+            try {
+                queue.retryNow(accountId)
+            } finally {
+                syncing.value = false
+            }
+        }
+    }
+
+    private fun toggle(item: Submission) {
+        val id = item.contributionId
+        if (playback.value.loading != null) return
+        if (state.value.playing == id) {
+            player.stop()
+            playback.value = Playback()
+            return
+        }
+        player.stop()
+        playback.value = Playback(loading = id)
+        viewModelScope.launch {
+            val path = audio.firstTake(item)
+            if (path == null) {
+                playback.value = Playback(unavailable = true)
+                return@launch
+            }
+            playback.value = Playback(selected = id)
+            player.play(path)
+        }
+    }
+
+    override fun onCleared() {
+        if (playback.value.selected != null) player.stop()
+    }
+
+    private data class Listing(val all: List<Submission>, val filter: RecordsFilter, val query: String, val shown: List<Submission>)
+
+    private companion object {
+        const val FILTER_KEY = "records_filter"
+        const val QUERY_KEY = "records_query"
+    }
+}
+
+/** Matches the Náhuatl text, the Spanish translation or the record code ("REG-000013", "REG-13" or "13"). */
+internal fun Submission.matchesSearch(query: String): Boolean {
+    val text = query.trim()
+    if (text.isEmpty()) return true
+    val needle = text.fold()
+    if (nahuatlText.fold().contains(needle) || spanishText.orEmpty().fold().contains(needle)) return true
+    val code = publicCode ?: return false
+    if (code.fold().contains(needle)) return true
+    val wanted = CODE_NUMBER.matchEntire(needle)?.groupValues?.get(1) ?: return false
+    return code.substringAfterLast('-').trimStart('0') == wanted.trimStart('0')
+}
+
+private val CODE_NUMBER = Regex("""(?:reg-?)?(\d+)""")
+
+/** Lowercase without accents or macrons, so "tepetl" finds "Tepētl". */
+private fun String.fold(): String = buildString {
+    for (char in this@fold.lowercase()) append(ACCENTS[char] ?: char)
+}
+
+private val ACCENTS: Map<Char, Char> = buildMap {
+    "áàäâāã" .forEach { put(it, 'a') }
+    "éèëêē".forEach { put(it, 'e') }
+    "íìïîī".forEach { put(it, 'i') }
+    "óòöôōõ".forEach { put(it, 'o') }
+    "úùüûū".forEach { put(it, 'u') }
+    put('ñ', 'n')
 }

@@ -70,7 +70,7 @@ internal fun MainShell(session: Session, onRecord: () -> Unit, onExit: () -> Uni
                         HomeIntent.Record -> record()
                         HomeIntent.Profile -> select(MainTab.PROFILE)
                         is HomeIntent.Records -> {
-                            records.onIntent(RecordsIntent.Filter(intent.filter))
+                            records.onIntent(RecordsIntent.Filter(RecordsFilter.of(intent.filter)))
                             select(MainTab.RECORDS)
                             scope.launch { scrolls[MainTab.RECORDS.ordinal].scrollToItem(0) }
                         }
@@ -86,6 +86,7 @@ internal fun MainShell(session: Session, onRecord: () -> Unit, onExit: () -> Uni
                             records.onIntent(intent)
                             scope.launch { scrolls[MainTab.RECORDS.ordinal].scrollToItem(0) }
                         }
+                        else -> records.onIntent(intent)
                     }
                 }
             }

@@ -81,9 +81,13 @@ class PersistentSubmissionQueue(
         for (id in ids) scheduler.scheduleNow(id)
     }
 
-    private fun SubmissionEntity.toSubmission() =
-        Submission(contributionId, nahuatlText, state(state), publicCode, problem, createdAt,
-            DraftCodec.decode(snapshot, schemaVersion)?.kind)
+    private fun SubmissionEntity.toSubmission(): Submission {
+        val draft = DraftCodec.decode(snapshot, schemaVersion)
+        val takes = draft?.confirmedTakes.orEmpty().sortedBy { it.number }
+        return Submission(contributionId, nahuatlText, state(state), publicCode, problem, createdAt,
+            kind = draft?.kind, spanishText = draft?.metadata?.spanishText?.takeIf { it.isNotBlank() },
+            takeCount = takes.size, takeFiles = takes.map { it.filePath })
+    }
 
     /** Schedules every unfinished contribution of [accountId]; called when its owner signs in or opens the app. */
     suspend fun resume(accountId: String) {

@@ -25,6 +25,7 @@ import mx.edu.orizaba.nahuatlcorpus.collector.data.draft.DraftFiles
 import mx.edu.orizaba.nahuatlcorpus.collector.data.local.CollectorDatabase
 import mx.edu.orizaba.nahuatlcorpus.collector.data.local.createCollectorDatabase
 import mx.edu.orizaba.nahuatlcorpus.collector.data.remote.AuthorizedApi
+import mx.edu.orizaba.nahuatlcorpus.collector.data.upload.CachedRecordAudio
 import mx.edu.orizaba.nahuatlcorpus.collector.data.remote.JsonApiHttp
 import mx.edu.orizaba.nahuatlcorpus.collector.data.upload.ContributionUploader
 import mx.edu.orizaba.nahuatlcorpus.collector.data.upload.PersistentSubmissionQueue
@@ -55,6 +56,8 @@ internal class CollectorServices private constructor(context: Context) {
 
     val auth = RemoteAuthRepository(http, KeystoreTokenStore(app), Dispatchers.IO, now)
     private val api = AuthorizedApi(http, auth)
+
+    val recordAudio = CachedRecordAudio(api, app.cacheDir.absolutePath, Dispatchers.IO)
 
     val catalog = RemoteCatalogRepository(api, database.catalogCacheDao(), { now().toEpochMilliseconds() })
 

@@ -21,6 +21,7 @@ import mx.edu.orizaba.nahuatlcorpus.collector.feature.profile.*
 import mx.edu.orizaba.nahuatlcorpus.collector.feature.record.domain.RecordingDraft
 import mx.edu.orizaba.nahuatlcorpus.collector.feature.records.*
 import mx.edu.orizaba.nahuatlcorpus.collector.feature.sync.*
+import mx.edu.orizaba.nahuatlcorpus.collector.platform.AudioPlayer
 import mx.edu.orizaba.nahuatlcorpus.shared.domain.ContributionKind
 import mx.edu.orizaba.nahuatlcorpus.shared.domain.Role
 import mx.edu.orizaba.nahuatlcorpus.shared.jsonapi.Outcome
@@ -77,17 +78,17 @@ class TabViewModelsTest {
     @Test
     fun recordsFilterAndSortByCreationTime() = withMain { store ->
         val queue = FakeQueue()
-        val model = RecordsViewModel(session.accountId, queue).stored(store)
+        val model = RecordsViewModel(session.accountId, queue, FakePlayer(), RecordAudio { it.takeFiles.firstOrNull() }).stored(store)
         queue.items.value = listOf(
             item("2", SubmissionState.QUEUED), item("1", SubmissionState.SUBMITTED),
             item("3", SubmissionState.UPLOADING), item("4", SubmissionState.NEEDS_ATTENTION),
         )
         runCurrent()
         assertEquals(listOf("4", "3", "2", "1"), model.state.value.items.map { it.contributionId })
-        model.onIntent(RecordsIntent.Filter(SubmissionFilter.PENDING))
+        model.onIntent(RecordsIntent.Filter(RecordsFilter.PENDING))
         runCurrent()
         assertEquals(listOf("3", "2"), model.state.value.items.map { it.contributionId })
-        model.onIntent(RecordsIntent.Filter(SubmissionFilter.PROBLEMS))
+        model.onIntent(RecordsIntent.Filter(RecordsFilter.PROBLEMS))
         runCurrent()
         assertEquals(listOf("4"), model.state.value.items.map { it.contributionId })
     }
@@ -135,6 +136,86 @@ class TabViewModelsTest {
         profile.onIntent(ProfileIntent.Confirm)
         runCurrent()
         assertNull(auth.session.value)
+    }
+
+    @Test
+    fun recordsSearchByTextTranslationOrCodeAndFilterByKind() = withMain { store ->
+        val queue = FakeQueue()
+        val model = RecordsViewModel(session.accountId, queue, FakePlayer(), RecordAudio { null }).stored(store)
+        queue.items.value = listOf(
+            record("1", "Tepētl", "Montaña", "REG-000016", ContributionKind.WORD),
+            record("2", "Kuali tonali", "Buenos días", "REG-000013", ContributionKind.PHRASE),
+            record("3", "Atl", "Agua", null, ContributionKind.WORD, SubmissionState.QUEUED),
+        )
+        runCurrent()
+        fun shown() = model.state.value.items.map { it.contributionId }
+        model.onIntent(RecordsIntent.Search("tepetl")); runCurrent()
+        assertEquals(listOf("1"), shown(), "accents and macrons are ignored")
+        model.onIntent(RecordsIntent.Search("días")); runCurrent()
+        assertEquals(listOf("2"), shown(), "the Spanish translation is searched")
+        for (code in listOf("REG-000013", "reg-13", "13")) {
+            model.onIntent(RecordsIntent.Search(code)); runCurrent()
+            assertEquals(listOf("2"), shown(), code)
+        }
+        model.onIntent(RecordsIntent.Search("")); runCurrent()
+        model.onIntent(RecordsIntent.Filter(RecordsFilter.WORD)); runCurrent()
+        assertEquals(listOf("3", "1"), shown())
+        model.onIntent(RecordsIntent.Filter(RecordsFilter.PHRASE)); runCurrent()
+        assertEquals(listOf("2"), shown())
+        assertEquals(1, model.state.value.unsynced)
+        assertFalse(model.state.value.hasProblems)
+    }
+
+    @Test
+    fun syncNowRetriesOnceAndPlaybackTogglesTheTappedRecord() = withMain { store ->
+        val queue = FakeQueue()
+        val player = FakePlayer()
+        val model = RecordsViewModel(session.accountId, queue, player, RecordAudio { "/audio/${it.contributionId}.wav" }).stored(store)
+        val item = record("1", "Atl", "Agua", null, ContributionKind.WORD, SubmissionState.QUEUED)
+        queue.items.value = listOf(item)
+        runCurrent()
+        model.onIntent(RecordsIntent.SyncNow)
+        model.onIntent(RecordsIntent.SyncNow)
+        runCurrent()
+        assertEquals(listOf(session.accountId), queue.retryCalls)
+        assertTrue(model.state.value.syncing)
+        queue.gate.complete(Unit); runCurrent()
+        assertFalse(model.state.value.syncing)
+
+        model.onIntent(RecordsIntent.Play(item)); runCurrent()
+        assertEquals(listOf("/audio/1.wav"), player.played)
+        assertEquals("1", model.state.value.playing)
+        model.onIntent(RecordsIntent.Play(item)); runCurrent()
+        assertNull(model.state.value.playing)
+    }
+
+    @Test
+    fun playbackReportsAudioThatCannotBeLoaded() = withMain { store ->
+        val queue = FakeQueue()
+        val player = FakePlayer()
+        val model = RecordsViewModel(session.accountId, queue, player, RecordAudio { null }).stored(store)
+        model.onIntent(RecordsIntent.Play(record("1", "Atl", "Agua", "REG-000001", ContributionKind.WORD))); runCurrent()
+        assertTrue(model.state.value.audioUnavailable)
+        assertTrue(player.played.isEmpty())
+        model.onIntent(RecordsIntent.DismissAudioMessage); runCurrent()
+        assertFalse(model.state.value.audioUnavailable)
+    }
+
+    private fun record(
+        id: String, text: String, spanish: String, code: String?, kind: ContributionKind,
+        state: SubmissionState = SubmissionState.SUBMITTED,
+    ) = Submission(id, text, state, publicCode = code, createdAt = id.toLong(), kind = kind, spanishText = spanish, takeCount = 3)
+
+    private class FakePlayer : AudioPlayer {
+        val played = mutableListOf<String>()
+        override val positionMs = MutableStateFlow<Long?>(null)
+        override suspend fun play(filePath: String) {
+            played += filePath
+            positionMs.value = 0
+        }
+        override fun stop() {
+            positionMs.value = null
+        }
     }
 
     private fun saved(id: String, at: Long, kind: ContributionKind?) =
