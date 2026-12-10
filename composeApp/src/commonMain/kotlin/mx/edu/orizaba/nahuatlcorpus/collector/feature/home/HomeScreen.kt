@@ -53,6 +53,7 @@ internal fun HomeScreen(state: HomeState, scroll: LazyListState, onIntent: (Home
                     }
                 }
             }
+            item { DailyGoalPanel(state.goal) }
             item {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Action(stringResource(Res.string.register_audio), { onIntent(HomeIntent.Record) },
@@ -83,5 +84,38 @@ internal fun HomeScreen(state: HomeState, scroll: LazyListState, onIntent: (Home
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun DailyGoalPanel(goal: DailyGoal) {
+    Panel(elevation = 1.dp) {
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Text(stringResource(Res.string.daily_goal), Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
+            if (goal.reached) Text(
+                stringResource(Res.string.daily_goal_reached),
+                Modifier.background(TepetlColors.secondaryContainer, CircleShape).padding(horizontal = 10.dp, vertical = 4.dp),
+                color = TepetlColors.onSecondaryContainer, style = MaterialTheme.typography.labelMedium,
+            )
+        }
+        GoalProgress(stringResource(Res.string.daily_goal_words), goal.words, goal.wordsTarget)
+        GoalProgress(stringResource(Res.string.daily_goal_phrases), goal.phrases, goal.phrasesTarget)
+    }
+}
+
+@Composable
+private fun GoalProgress(label: String, count: Int, target: Int) {
+    val progress = stringResource(Res.string.daily_goal_progress, count, target)
+    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Row(Modifier.fillMaxWidth()) {
+            Text(label, Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
+            Text(progress, style = MaterialTheme.typography.bodyMedium)
+        }
+        LinearProgressIndicator(
+            progress = { (count.coerceAtMost(target)).toFloat() / target },
+            modifier = Modifier.fillMaxWidth().height(8.dp),
+            color = TepetlColors.primary, trackColor = TepetlColors.surfaceContainer,
+            drawStopIndicator = {},
+        )
     }
 }

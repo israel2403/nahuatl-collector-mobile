@@ -15,11 +15,13 @@ import kotlinx.coroutines.test.setMain
 import mx.edu.orizaba.nahuatlcorpus.collector.data.auth.AuthRepository
 import mx.edu.orizaba.nahuatlcorpus.collector.data.auth.Session
 import mx.edu.orizaba.nahuatlcorpus.collector.data.upload.*
+import mx.edu.orizaba.nahuatlcorpus.collector.feature.home.DailyGoal
 import mx.edu.orizaba.nahuatlcorpus.collector.feature.home.HomeViewModel
 import mx.edu.orizaba.nahuatlcorpus.collector.feature.profile.*
 import mx.edu.orizaba.nahuatlcorpus.collector.feature.record.domain.RecordingDraft
 import mx.edu.orizaba.nahuatlcorpus.collector.feature.records.*
 import mx.edu.orizaba.nahuatlcorpus.collector.feature.sync.*
+import mx.edu.orizaba.nahuatlcorpus.shared.domain.ContributionKind
 import mx.edu.orizaba.nahuatlcorpus.shared.domain.Role
 import mx.edu.orizaba.nahuatlcorpus.shared.jsonapi.Outcome
 import kotlin.test.*
@@ -55,6 +57,21 @@ class TabViewModelsTest {
         queue.items.value = listOf(item("1", SubmissionState.SUBMITTED))
         runCurrent()
         assertEquals(100, home.state.value.summary.sentPercent)
+    }
+
+    @Test
+    fun homeDailyGoalCountsTodaysWordsAndPhrases() = withMain { store ->
+        val queue = FakeQueue()
+        val home = HomeViewModel(session, queue, today = { 1_000L until 2_000L }).stored(store)
+        queue.items.value = listOf(
+            saved("yesterday", 999, ContributionKind.WORD),
+            saved("w1", 1_000, ContributionKind.WORD), saved("w2", 1_500, ContributionKind.WORD),
+            saved("p1", 1_999, ContributionKind.PHRASE), saved("tomorrow", 2_000, ContributionKind.PHRASE),
+            saved("unreadable", 1_200, null),
+        )
+        runCurrent()
+        assertEquals(DailyGoal(words = 2, phrases = 1), home.state.value.goal)
+        assertFalse(home.state.value.goal.reached)
     }
 
     @Test
@@ -119,6 +136,9 @@ class TabViewModelsTest {
         runCurrent()
         assertNull(auth.session.value)
     }
+
+    private fun saved(id: String, at: Long, kind: ContributionKind?) =
+        Submission(id, id, SubmissionState.SUBMITTED, createdAt = at, kind = kind)
 
     private fun item(id: String, state: SubmissionState, problem: String? = null) =
         Submission(id, id, state, problem = problem, createdAt = id.toLong())

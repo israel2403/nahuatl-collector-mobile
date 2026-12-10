@@ -1,6 +1,7 @@
 package mx.edu.orizaba.nahuatlcorpus.collector.data.upload
 
 import kotlinx.coroutines.flow.Flow
+import mx.edu.orizaba.nahuatlcorpus.shared.domain.ContributionKind
 import mx.edu.orizaba.nahuatlcorpus.shared.jsonapi.ErrorCode
 import mx.edu.orizaba.nahuatlcorpus.collector.feature.record.domain.RecordingDraft
 
@@ -15,6 +16,8 @@ data class Submission(
     val publicCode: String? = null,
     val problem: String? = null,
     val createdAt: Long = 0,
+    /** Word or phrase; null for rows whose snapshot cannot be read. */
+    val kind: ContributionKind? = null,
 )
 
 /**

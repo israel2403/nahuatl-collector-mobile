@@ -200,4 +200,9 @@
     <string name="version_unknown">—</string>
     <string name="logout_failed">No se pudo cerrar la sesión. Intenta de nuevo.</string>
     <string name="finish_recording_flow">Volver a Inicio</string>
+    <string name="daily_goal">Meta diaria</string>
+    <string name="daily_goal_words">Palabras</string>
+    <string name="daily_goal_phrases">Frases</string>
+    <string name="daily_goal_progress">%1$d de %2$d</string>
+    <string name="daily_goal_reached">Meta cumplida</string>
 </resources>

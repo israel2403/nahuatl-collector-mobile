@@ -41,6 +41,7 @@ kotlin {
             implementation(libs.compose.ui.tooling.preview)
             implementation(libs.kotlinx.coroutines.core)
             implementation(libs.kotlinx.serialization.json)
+            implementation(libs.kotlinx.datetime)
             implementation(libs.nahuatl.shared)
             implementation(libs.room3.runtime)
             implementation(libs.sqlite.bundled)

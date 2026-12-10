@@ -74,7 +74,7 @@ internal class DemoSubmissionQueue(
         if (records.value[accountId].orEmpty().any { it.contributionId == draft.contributionId }) return@withLock
         files.archive(accountId, draft)
         val item = Submission(draft.contributionId, draft.metadata.nahuatlText, SubmissionState.QUEUED,
-            createdAt = Clock.System.now().toEpochMilliseconds())
+            createdAt = Clock.System.now().toEpochMilliseconds(), kind = draft.kind)
         records.update { it + (accountId to (it[accountId].orEmpty() + item)) }
         scope.launch {
             delay(850)

@@ -82,7 +82,8 @@ class PersistentSubmissionQueue(
     }
 
     private fun SubmissionEntity.toSubmission() =
-        Submission(contributionId, nahuatlText, state(state), publicCode, problem, createdAt)
+        Submission(contributionId, nahuatlText, state(state), publicCode, problem, createdAt,
+            DraftCodec.decode(snapshot, schemaVersion)?.kind)
 
     /** Schedules every unfinished contribution of [accountId]; called when its owner signs in or opens the app. */
     suspend fun resume(accountId: String) {

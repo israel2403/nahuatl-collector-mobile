@@ -175,6 +175,7 @@ class UploadTest {
         val submissions = queue.submissions(backend.userId).first()
         submissions.single().state shouldBe SubmissionState.SUBMITTED
         submissions.single().publicCode shouldBe "REG-000001"
+        submissions.single().kind shouldBe ContributionKind.WORD // read back from the stored snapshot
         released shouldContainExactly listOf(contributionId)
     }
 

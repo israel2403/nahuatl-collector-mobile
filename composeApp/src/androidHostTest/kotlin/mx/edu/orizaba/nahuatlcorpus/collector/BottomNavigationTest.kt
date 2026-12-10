@@ -76,7 +76,7 @@ class BottomNavigationTest {
     @Test
     fun opensFullScreenRecordingAndBackReturnsToInicio() {
         mount()
-        compose.onNodeWithText("Registrar audio").performScrollTo().performClick()
+        openRecording()
         compose.onNodeWithText("¿Qué deseas grabar?").assertExists()
         compose.onAllNodes(tabRole).assertCountEquals(0)
         compose.onNodeWithText("Continuar", substring = false).performScrollTo().performClick()
@@ -95,7 +95,7 @@ class BottomNavigationTest {
                 TakeAnalysis("hash-$it", 1600, -6.0, false, RecordingQuality.OPTIMAL))
         }
         mount(RecordingDraft("draft", step = FlowStep.Complete, takes = takes))
-        compose.onNodeWithText("Registrar audio").performScrollTo().performClick()
+        openRecording()
         compose.onNodeWithText("Continuar", substring = false).performClick()
         compose.onNodeWithText("Guardar registro").performScrollTo().performClick()
         compose.onNodeWithText("Volver a Inicio").performScrollTo().performClick()
@@ -190,5 +190,11 @@ class BottomNavigationTest {
             androidx.compose.runtime.SideEffect { dispatchBack = { requireNotNull(owner).onBackPressedDispatcher.onBackPressed() } }
             App(application, onExit = {}) { handler -> BackHandler(onBack = handler) }
         }
+    }
+
+    /** Inicio is a lazy list: bring "Registrar audio" into the viewport before tapping it. */
+    private fun openRecording() {
+        compose.onNode(hasScrollToNodeAction()).performScrollToNode(hasText("Registrar audio"))
+        compose.onNodeWithText("Registrar audio").performClick()
     }
 }
