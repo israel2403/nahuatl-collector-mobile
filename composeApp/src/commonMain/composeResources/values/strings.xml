@@ -238,7 +238,10 @@
     <string name="saved_banner">Tienes %1$d registros guardados sin enviar</string>
     <string name="send_now">Enviar ahora</string>
     <string name="send_one">Enviar</string>
-    <string name="send_count">Enviar %1$d registros</string>
+    <plurals name="send_count">
+        <item quantity="one">Enviar %1$d registro</item>
+        <item quantity="other">Enviar %1$d registros</item>
+    </plurals>
     <string name="send_pending">Sincronizar pendientes</string>
     <string name="no_saved_to_send">No tienes registros guardados sin enviar.</string>
     <string name="auto_send">Enviar automáticamente al guardar</string>

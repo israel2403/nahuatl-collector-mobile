@@ -13,6 +13,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import mx.edu.orizaba.nahuatlcorpus.collector.core.components.*
 import mx.edu.orizaba.nahuatlcorpus.collector.generated.resources.*
+import org.jetbrains.compose.resources.pluralStringResource
 import org.jetbrains.compose.resources.stringResource
 
 @Composable
@@ -34,7 +35,7 @@ internal fun SyncScreen(state: SyncState, scroll: LazyListState, onIntent: (Sync
                 }
             }
             item {
-                Action(stringResource(Res.string.send_count, state.selectedIds.size), { onIntent(SyncIntent.Send) },
+                Action(pluralStringResource(Res.plurals.send_count, state.selectedIds.size, state.selectedIds.size), { onIntent(SyncIntent.Send) },
                     enabled = !state.requesting && state.selectedIds.isNotEmpty(), symbol = Res.drawable.nav_sync)
             }
         }
