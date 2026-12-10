@@ -38,6 +38,11 @@ class FakeBackend(var now: Instant = Instant.parse("2026-12-08T12:00:00Z")) {
     /** Statuses to answer instead of handling, consumed one per matching request ("PUT /api/v1/…"). */
     val failures = mutableMapOf<String, ArrayDeque<Int>>()
 
+    /** Custom JSON:API refusals for tests that need the error code or conflict metadata. */
+    data class Refusal(val status: Int, val code: String, val meta: String? = null)
+    val refusals = mutableMapOf<String, ArrayDeque<Refusal>>()
+    val disconnected = mutableSetOf<String>()
+
     private var issued = 0
     val validAccess = mutableSetOf<String>()
     var refreshToken: String? = null
@@ -61,6 +66,8 @@ class FakeBackend(var now: Instant = Instant.parse("2026-12-08T12:00:00Z")) {
         val path = request.url.encodedPath
         val key = "${request.method.value} $path"
         requests += key
+        if (key in disconnected) throw kotlinx.io.IOException("Test transport failure")
+        refusals[key]?.removeFirstOrNull()?.let { return error(it.status, it.code, it.meta) }
         failures[key]?.removeFirstOrNull()?.let { return error(it, "SERVICE_UNAVAILABLE") }
         val body = request.body.toByteArray()
         val auth = request.headers[HttpHeaders.Authorization]?.removePrefix("Bearer ")

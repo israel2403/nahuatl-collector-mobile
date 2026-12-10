@@ -295,6 +295,85 @@ class UploadTest {
         dao.find("other")?.state shouldBe "SAVED"
     }
 
+    @Test
+    fun announceRetriesTransportTimeoutRateLimitAndServerFailures() = runTest {
+        val queue = newAnnouncementQueue()
+        backend.disconnected += ANNOUNCE
+        queue.checkAnnouncement(ProcessResult.RETRY)
+        backend.disconnected -= ANNOUNCE
+        for (status in listOf(408, 429, 500, 503)) {
+            backend.failures[ANNOUNCE] = ArrayDeque(listOf(status))
+            queue.checkAnnouncement(ProcessResult.RETRY)
+            backend.requests shouldContainExactly listOf(ANNOUNCE)
+        }
+    }
+
+    @Test
+    fun announceStopsOnPermanentRejectionsWithoutMarkingTheSavedRow() = runTest {
+        val queue = newAnnouncementQueue()
+        val refusals = listOf(
+            FakeBackend.Refusal(400, "INVALID_VALUE"),
+            FakeBackend.Refusal(422, "REQUIRED_FIELD"),
+            FakeBackend.Refusal(409, "RESOURCE_ALREADY_EXISTS", """{"sameContent":false}"""),
+            FakeBackend.Refusal(409, "DUPLICATE_EXPRESSION"),
+            FakeBackend.Refusal(403, "INSUFFICIENT_ROLE"),
+        )
+        for (refusal in refusals) {
+            backend.refusals[ANNOUNCE] = ArrayDeque(listOf(refusal))
+            queue.checkAnnouncement(ProcessResult.DONE)
+            backend.requests shouldContainExactly listOf(ANNOUNCE)
+        }
+    }
+
+    @Test
+    fun announceStopsWhenStillUnauthorizedAfterOneRenewal() = runTest {
+        val queue = newAnnouncementQueue()
+        backend.failures[ANNOUNCE] = ArrayDeque(listOf(401, 401))
+        queue.checkAnnouncement(ProcessResult.DONE)
+        backend.requests shouldContainExactly listOf(ANNOUNCE, "POST /api/v1/sessions/refresh", ANNOUNCE)
+        backend.refreshCalls shouldBe 1
+    }
+
+    @Test
+    fun announceSkipsMissingKindAndMalformedIdWithoutCallingTheServer() = runTest {
+        val draft = draft()
+        newAnnouncementQueue(draft.copy(kind = null)).checkAnnouncement(ProcessResult.DONE)
+        backend.requests shouldBe emptyList()
+        val invalid = "invalid-id"
+        newAnnouncementQueue(draft.copy(contributionId = invalid)).checkAnnouncement(ProcessResult.DONE, invalid)
+        backend.requests shouldBe emptyList()
+    }
+
+    private suspend fun TestScope.newAnnouncementQueue(record: RecordingDraft = draft()): Pair<PersistentSubmissionQueue, MemorySubmissionDao> {
+        val (auth, uploader) = signedIn()
+        auth.login("ana@example.org", "correcta")
+        val dao = MemorySubmissionDao()
+        val queue = PersistentSubmissionQueue(
+            dao,
+            object : SubmissionFiles {
+                override suspend fun archive(accountId: String, draft: RecordingDraft) = draft
+                override suspend fun release(accountId: String, contributionId: String) = Unit
+            },
+            object : UploadScheduler { override fun schedule(contributionId: String) = Unit },
+            uploader, { auth.accountId }, { 0 },
+        )
+        queue.enqueue(backend.userId, record)
+        return queue to dao
+    }
+
+    private suspend fun Pair<PersistentSubmissionQueue, MemorySubmissionDao>.checkAnnouncement(
+        expected: ProcessResult, id: String = contributionId,
+    ) {
+        backend.requests.clear()
+        first.announce(id) shouldBe expected
+        val row = requireNotNull(second.find(id))
+        row.announced shouldBe false
+        row.state shouldBe "SAVED"
+        row.problem shouldBe null
+    }
+
+    private companion object { const val ANNOUNCE = "POST /api/v1/contributions" }
+
 }
 
 class MemorySubmissionDao : SubmissionDao {

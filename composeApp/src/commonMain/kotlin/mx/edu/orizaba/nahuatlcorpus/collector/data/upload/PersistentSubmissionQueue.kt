@@ -105,9 +105,14 @@ class PersistentSubmissionQueue(
             return ProcessResult.DONE
         }
         val draft = DraftCodec.decode(row.snapshot, row.schemaVersion) ?: return ProcessResult.DONE
-        val result = uploader.announce(draft, Instant.fromEpochMilliseconds(row.createdAt).toString(), row.accountId)
-        if (result == ProcessResult.DONE) dao.markAnnounced(contributionId)
-        return result
+        return when (uploader.announce(draft, Instant.fromEpochMilliseconds(row.createdAt).toString(), row.accountId)) {
+            AnnouncementResult.ANNOUNCED -> {
+                dao.markAnnounced(contributionId)
+                ProcessResult.DONE
+            }
+            AnnouncementResult.RETRY -> ProcessResult.RETRY
+            AnnouncementResult.STOP -> ProcessResult.DONE
+        }
     }
 
     override suspend fun retryNow(accountId: String) {

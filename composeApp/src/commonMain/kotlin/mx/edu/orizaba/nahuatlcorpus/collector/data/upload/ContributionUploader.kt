@@ -55,6 +55,8 @@ sealed interface UploadResult {
     data class Rejected(val code: ErrorCode?) : UploadResult
 }
 
+internal enum class AnnouncementResult { ANNOUNCED, RETRY, STOP }
+
 /**
  * Sends one completed draft to recording-service. Every step is idempotent, so an attempt can be
  * repeated after any interruption: the client-chosen contribution id makes "create" safe to resend,
@@ -66,12 +68,16 @@ class ContributionUploader(
     private val deviceInfo: String,
 ) {
     /** Creates the RECEIVING record with metadata only. No WAV or submit request is sent. */
-    internal suspend fun announce(draft: RecordingDraft, recordedAt: String, accountId: String): ProcessResult {
-        val kind = draft.kind ?: return ProcessResult.RETRY
-        val id = ContributionId.parse(draft.contributionId).getOrNull() ?: return ProcessResult.RETRY
+    internal suspend fun announce(draft: RecordingDraft, recordedAt: String, accountId: String): AnnouncementResult {
+        val kind = draft.kind ?: return AnnouncementResult.STOP
+        val id = ContributionId.parse(draft.contributionId).getOrNull() ?: return AnnouncementResult.STOP
         return when (val result = create(draft, kind, id, recordedAt, accountId)) {
-            is Outcome.Success -> ProcessResult.DONE
-            is Outcome.Failure -> if (result.error.sameContent() == true) ProcessResult.DONE else ProcessResult.RETRY
+            is Outcome.Success -> AnnouncementResult.ANNOUNCED
+            is Outcome.Failure -> when {
+                result.error.sameContent() == true -> AnnouncementResult.ANNOUNCED
+                result.error.asResult() == UploadResult.RetryLater -> AnnouncementResult.RETRY
+                else -> AnnouncementResult.STOP
+            }
         }
     }
 
