@@ -1,6 +1,8 @@
 package mx.edu.orizaba.nahuatlcorpus.collector.data.upload
 
 import kotlin.time.Instant
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
@@ -14,6 +16,7 @@ import mx.edu.orizaba.nahuatlcorpus.collector.feature.record.domain.RecordingDra
 /** Runs [PersistentSubmissionQueue.process] in the background (Android: WorkManager), retrying with backoff. */
 interface UploadScheduler {
     fun schedule(contributionId: String)
+    fun scheduleAnnounce(contributionId: String) = Unit
     suspend fun scheduleNow(contributionId: String) = schedule(contributionId)
 }
 
@@ -40,19 +43,21 @@ class PersistentSubmissionQueue(
     private val uploader: ContributionUploader,
     private val signedInAccount: () -> String?,
     private val nowMs: () -> Long,
+    private val autoSend: (String) -> Boolean = { false },
 ) : SubmissionQueue {
     private val lock = Mutex()
 
     override suspend fun enqueue(accountId: String, draft: RecordingDraft) {
-        lock.withLock {
+        val newState = lock.withLock {
             if (dao.find(draft.contributionId) != null) return
+            val target = if (autoSend(accountId)) SubmissionState.QUEUED else SubmissionState.SAVED
             val archived = files.archive(accountId, draft)
             dao.insert(
                 SubmissionEntity(
                     contributionId = archived.contributionId,
                     accountId = accountId,
                     nahuatlText = archived.metadata.nahuatlText.trim(),
-                    state = SubmissionState.QUEUED.name,
+                    state = target.name,
                     publicCode = null,
                     problem = null,
                     schemaVersion = DraftCodec.SCHEMA_VERSION,
@@ -60,12 +65,49 @@ class PersistentSubmissionQueue(
                     createdAt = nowMs(),
                 ),
             )
+            target
         }
-        scheduler.schedule(draft.contributionId)
+        if (newState == SubmissionState.SAVED) scheduler.scheduleAnnounce(draft.contributionId)
+        else scheduler.schedule(draft.contributionId)
     }
 
     override fun submissions(accountId: String): Flow<List<Submission>> = dao.observe(accountId).map { rows ->
         rows.map { it.toSubmission() }
+    }
+
+    override suspend fun send(accountId: String, ids: Collection<String>) {
+        queueSaved(accountId, ids.toSet())
+    }
+
+    override suspend fun sendAll(accountId: String) {
+        queueSaved(accountId, ids = null)
+    }
+
+    private suspend fun queueSaved(accountId: String, ids: Set<String>?) {
+        if (signedInAccount() != accountId) return
+        lock.withLock {
+            val saved = dao.observe(accountId).first().filter { row ->
+                row.state == SubmissionState.SAVED.name && (ids == null || row.contributionId in ids)
+            }
+            for (row in saved) {
+                // Navigation can cancel the caller, but a committed queue entry still needs work.
+                withContext(NonCancellable) {
+                    dao.update(row.contributionId, SubmissionState.QUEUED.name, row.publicCode, null)
+                    scheduler.schedule(row.contributionId)
+                }
+            }
+        }
+    }
+
+    suspend fun announce(contributionId: String): ProcessResult {
+        val row = dao.find(contributionId) ?: return ProcessResult.DONE
+        if (row.state != SubmissionState.SAVED.name || row.announced || signedInAccount() != row.accountId) {
+            return ProcessResult.DONE
+        }
+        val draft = DraftCodec.decode(row.snapshot, row.schemaVersion) ?: return ProcessResult.DONE
+        val result = uploader.announce(draft, Instant.fromEpochMilliseconds(row.createdAt).toString(), row.accountId)
+        if (result == ProcessResult.DONE) dao.markAnnounced(contributionId)
+        return result
     }
 
     override suspend fun retryNow(accountId: String) {
@@ -92,12 +134,14 @@ class PersistentSubmissionQueue(
     /** Schedules every unfinished contribution of [accountId]; called when its owner signs in or opens the app. */
     suspend fun resume(accountId: String) {
         dao.pending(accountId).forEach(scheduler::schedule)
+        dao.observe(accountId).first().filter { it.state == SubmissionState.SAVED.name && !it.announced }
+            .forEach { scheduler.scheduleAnnounce(it.contributionId) }
     }
 
     /** One upload attempt; called by the background job. */
     suspend fun process(contributionId: String): ProcessResult {
         val row = dao.find(contributionId) ?: return ProcessResult.DONE
-        if (state(row.state) == SubmissionState.SUBMITTED || state(row.state) == SubmissionState.NEEDS_ATTENTION) {
+        if (state(row.state) !in setOf(SubmissionState.QUEUED, SubmissionState.UPLOADING)) {
             return ProcessResult.DONE
         }
         // Waits for its owner; [resume] schedules it again at their next sign-in.

@@ -6,7 +6,7 @@ import mx.edu.orizaba.nahuatlcorpus.shared.jsonapi.ErrorCode
 import mx.edu.orizaba.nahuatlcorpus.collector.feature.record.domain.RecordingDraft
 
 /** Upload state of a saved contribution. */
-enum class SubmissionState { QUEUED, UPLOADING, SUBMITTED, NEEDS_ATTENTION }
+enum class SubmissionState { SAVED, QUEUED, UPLOADING, SUBMITTED, NEEDS_ATTENTION }
 
 data class Submission(
     val contributionId: String,
@@ -35,6 +35,8 @@ interface SubmissionQueue {
     fun submissions(accountId: String): Flow<List<Submission>>
 
     suspend fun retryNow(accountId: String)
+    suspend fun send(accountId: String, ids: Collection<String>)
+    suspend fun sendAll(accountId: String)
 }
 
 internal val Submission.canRetry: Boolean

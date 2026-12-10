@@ -145,7 +145,7 @@ class TabViewModelsTest {
         queue.items.value = listOf(
             record("1", "Tepētl", "Montaña", "REG-000016", ContributionKind.WORD),
             record("2", "Kuali tonali", "Buenos días", "REG-000013", ContributionKind.PHRASE),
-            record("3", "Atl", "Agua", null, ContributionKind.WORD, SubmissionState.QUEUED),
+            record("3", "Atl", "Agua", null, ContributionKind.WORD, SubmissionState.SAVED),
         )
         runCurrent()
         fun shown() = model.state.value.items.map { it.contributionId }
@@ -167,17 +167,17 @@ class TabViewModelsTest {
     }
 
     @Test
-    fun syncNowRetriesOnceAndPlaybackTogglesTheTappedRecord() = withMain { store ->
+    fun sendAllRunsOnceAndPlaybackTogglesTheTappedRecord() = withMain { store ->
         val queue = FakeQueue()
         val player = FakePlayer()
         val model = RecordsViewModel(session.accountId, queue, player, RecordAudio { "/audio/${it.contributionId}.wav" }).stored(store)
-        val item = record("1", "Atl", "Agua", null, ContributionKind.WORD, SubmissionState.QUEUED)
+        val item = record("1", "Atl", "Agua", null, ContributionKind.WORD, SubmissionState.SAVED)
         queue.items.value = listOf(item)
         runCurrent()
         model.onIntent(RecordsIntent.SyncNow)
         model.onIntent(RecordsIntent.SyncNow)
         runCurrent()
-        assertEquals(listOf(session.accountId), queue.retryCalls)
+        assertEquals(listOf<Pair<String, Set<String>?>>(session.accountId to null), queue.sent)
         assertTrue(model.state.value.syncing)
         queue.gate.complete(Unit); runCurrent()
         assertFalse(model.state.value.syncing)
@@ -224,12 +224,65 @@ class TabViewModelsTest {
     private fun item(id: String, state: SubmissionState, problem: String? = null) =
         Submission(id, id, state, problem = problem, createdAt = id.toLong())
 
+    @Test
+    fun syncSelectsAllSavedAndCanSendASubset() = withMain { store ->
+        val queue = FakeQueue()
+        queue.gate.complete(Unit)
+        val sync = SyncViewModel(session.accountId, queue).stored(store)
+        queue.items.value = listOf(item("1", SubmissionState.SAVED), item("2", SubmissionState.SAVED))
+        runCurrent()
+        assertEquals(setOf("1", "2"), sync.state.value.selectedIds)
+        sync.onIntent(SyncIntent.Toggle("1", false))
+        runCurrent()
+        sync.onIntent(SyncIntent.Send)
+        runCurrent()
+        assertEquals(listOf<Pair<String, Set<String>?>>(session.accountId to setOf("2")), queue.sent)
+        sync.onIntent(SyncIntent.Toggle("1", true))
+        runCurrent()
+        sync.onIntent(SyncIntent.Send)
+        runCurrent()
+        assertEquals<Pair<String, Set<String>?>>(session.accountId to null, queue.sent.last())
+    }
+
+    @Test
+    fun homeSendsAllAndProfilePersistsTheSettingPerAccount() = withMain { store ->
+        val queue = FakeQueue()
+        queue.gate.complete(Unit)
+        val home = HomeViewModel(session, queue).also { store.put("home", it) }
+        home.sendPending()
+        runCurrent()
+        assertEquals(listOf<Pair<String, Set<String>?>>(session.accountId to null), queue.sent)
+
+        val settings = MemoryAutoSendSettings()
+        val auth = object : AuthRepository {
+            override val session = MutableStateFlow<Session?>(this@TabViewModelsTest.session)
+            override suspend fun login(email: String, password: String) = Outcome.Success(this@TabViewModelsTest.session)
+            override suspend fun logout() = Unit
+        }
+        val profile = ProfileViewModel(session, auth, queue, AppVersion(), settings).stored(store)
+        assertFalse(profile.state.value.autoSend)
+        profile.onIntent(ProfileIntent.SetAutoSend(true))
+        runCurrent()
+        assertTrue(profile.state.value.autoSend)
+        assertTrue(settings.enabled(session.accountId))
+        assertFalse(settings.enabled("other"))
+    }
+
     private class FakeQueue : SubmissionQueue {
         val items = MutableStateFlow<List<Submission>>(emptyList())
         val retryCalls = mutableListOf<String>()
         val gate = CompletableDeferred<Unit>()
         override fun submissions(accountId: String) = items
         override suspend fun enqueue(accountId: String, draft: RecordingDraft) = Unit
+        val sent = mutableListOf<Pair<String, Set<String>?>>()
+        override suspend fun send(accountId: String, ids: Collection<String>) {
+            sent += accountId to ids.toSet()
+            gate.await()
+        }
+        override suspend fun sendAll(accountId: String) {
+            sent += accountId to null
+            gate.await()
+        }
         override suspend fun retryNow(accountId: String) {
             retryCalls += accountId
             gate.await()

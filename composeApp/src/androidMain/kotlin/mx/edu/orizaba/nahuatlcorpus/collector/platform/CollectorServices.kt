@@ -28,6 +28,7 @@ import mx.edu.orizaba.nahuatlcorpus.collector.data.remote.AuthorizedApi
 import mx.edu.orizaba.nahuatlcorpus.collector.data.upload.CachedRecordAudio
 import mx.edu.orizaba.nahuatlcorpus.collector.data.remote.JsonApiHttp
 import mx.edu.orizaba.nahuatlcorpus.collector.data.upload.ContributionUploader
+import mx.edu.orizaba.nahuatlcorpus.collector.data.upload.AutoSendSettings
 import mx.edu.orizaba.nahuatlcorpus.collector.data.upload.PersistentSubmissionQueue
 import mx.edu.orizaba.nahuatlcorpus.collector.data.upload.SubmissionFiles
 import mx.edu.orizaba.nahuatlcorpus.collector.feature.record.domain.RecordingDraft
@@ -61,6 +62,14 @@ internal class CollectorServices private constructor(context: Context) {
 
     val catalog = RemoteCatalogRepository(api, database.catalogCacheDao(), { now().toEpochMilliseconds() })
 
+    val autoSend = object : AutoSendSettings {
+        private val preferences = app.getSharedPreferences("submission_preferences", Context.MODE_PRIVATE)
+        override fun enabled(accountId: String): Boolean = preferences.getBoolean(accountId, false)
+        override suspend fun set(accountId: String, enabled: Boolean) {
+            withContext(Dispatchers.IO) { check(preferences.edit().putBoolean(accountId, enabled).commit()) }
+        }
+    }
+
     val queue = PersistentSubmissionQueue(
         dao = database.submissionDao(),
         files = files,
@@ -68,6 +77,7 @@ internal class CollectorServices private constructor(context: Context) {
         uploader = ContributionUploader(api, Dispatchers.IO, "Android ${Build.VERSION.RELEASE}; ${Build.MANUFACTURER} ${Build.MODEL}"),
         signedInAccount = { auth.accountId },
         nowMs = { now().toEpochMilliseconds() },
+        autoSend = autoSend::enabled,
     )
 
     init {

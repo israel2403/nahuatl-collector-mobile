@@ -69,6 +69,7 @@ internal fun MainShell(session: Session, onRecord: () -> Unit, onExit: () -> Uni
                     when (intent) {
                         HomeIntent.Record -> record()
                         HomeIntent.Profile -> select(MainTab.PROFILE)
+                        HomeIntent.SendPending -> { vm.sendPending() }
                         is HomeIntent.Records -> {
                             records.onIntent(RecordsIntent.Filter(RecordsFilter.of(intent.filter)))
                             select(MainTab.RECORDS)

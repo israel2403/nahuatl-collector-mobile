@@ -19,6 +19,7 @@ import org.jetbrains.compose.resources.StringResource
 import org.jetbrains.compose.resources.stringResource
 
 internal val SubmissionFilter.label: StringResource get() = when (this) {
+    SubmissionFilter.SAVED -> Res.string.saved_count_label
     SubmissionFilter.ALL -> Res.string.filter_all
     SubmissionFilter.PENDING -> Res.string.filter_pending
     SubmissionFilter.SENT -> Res.string.filter_sent
@@ -26,10 +27,16 @@ internal val SubmissionFilter.label: StringResource get() = when (this) {
 }
 
 @Composable
-internal fun SubmissionCounts(summary: SubmissionSummary, onFilter: ((SubmissionFilter) -> Unit)? = null) {
+internal fun SubmissionCounts(summary: SubmissionSummary, home: Boolean = false, onFilter: ((SubmissionFilter) -> Unit)? = null) {
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        CountTile(summary.pending, SubmissionFilter.PENDING, TepetlColors.surfaceContainerLow, Modifier.weight(1f), onFilter)
-        CountTile(summary.withProblems, SubmissionFilter.PROBLEMS, TepetlColors.tertiaryFixed, Modifier.weight(1f), onFilter)
+        if (home) {
+            CountTile(summary.saved, SubmissionFilter.SAVED, TepetlColors.surfaceContainerLow, Modifier.weight(1f), onFilter)
+            CountTile(summary.pending - summary.saved, SubmissionFilter.PENDING, TepetlColors.tertiaryFixed,
+                Modifier.weight(1f), onFilter, Res.string.sending_count_label)
+        } else {
+            CountTile(summary.pending, SubmissionFilter.PENDING, TepetlColors.surfaceContainerLow, Modifier.weight(1f), onFilter)
+            CountTile(summary.withProblems, SubmissionFilter.PROBLEMS, TepetlColors.tertiaryFixed, Modifier.weight(1f), onFilter)
+        }
         CountTile(summary.sent, SubmissionFilter.SENT, TepetlColors.secondaryContainer, Modifier.weight(1f), onFilter)
     }
 }
@@ -37,6 +44,7 @@ internal fun SubmissionCounts(summary: SubmissionSummary, onFilter: ((Submission
 @Composable
 private fun CountTile(
     count: Int, filter: SubmissionFilter, fill: Color, modifier: Modifier, onFilter: ((SubmissionFilter) -> Unit)?,
+    label: StringResource = filter.label,
 ) {
     Column(
         modifier.heightIn(min = 48.dp).clip(MaterialTheme.shapes.small).background(fill)
@@ -44,7 +52,7 @@ private fun CountTile(
             .padding(8.dp),
     ) {
         Text(count.toString(), style = MaterialTheme.typography.headlineSmall)
-        Text(stringResource(filter.label), style = MaterialTheme.typography.bodySmall, color = TepetlColors.onSurfaceVariant)
+        Text(stringResource(label), style = MaterialTheme.typography.bodySmall, color = TepetlColors.onSurfaceVariant)
     }
 }
 

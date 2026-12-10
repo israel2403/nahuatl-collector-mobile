@@ -303,6 +303,8 @@ class RecordViewModelTest {
                 uploads.value = listOf(Submission(draft.contributionId, draft.metadata.nahuatlText, SubmissionState.QUEUED))
             }
             override fun submissions(accountId: String) = uploads
+            override suspend fun send(accountId: String, ids: Collection<String>) = Unit
+            override suspend fun sendAll(accountId: String) = Unit
             override suspend fun retryNow(accountId: String) = Unit
         }
 

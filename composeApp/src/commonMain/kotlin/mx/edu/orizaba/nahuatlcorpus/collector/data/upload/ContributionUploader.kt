@@ -27,6 +27,7 @@ import mx.edu.orizaba.nahuatlcorpus.shared.api.ContributionAttributes
 import mx.edu.orizaba.nahuatlcorpus.shared.api.TakeAttributes
 import mx.edu.orizaba.nahuatlcorpus.shared.api.toResource
 import mx.edu.orizaba.nahuatlcorpus.shared.domain.ContributionId
+import mx.edu.orizaba.nahuatlcorpus.shared.domain.ContributionKind
 import mx.edu.orizaba.nahuatlcorpus.shared.domain.ContributionStatus
 import mx.edu.orizaba.nahuatlcorpus.shared.domain.Sha256
 import mx.edu.orizaba.nahuatlcorpus.shared.domain.TakeNumber
@@ -64,21 +65,37 @@ class ContributionUploader(
     private val io: CoroutineDispatcher,
     private val deviceInfo: String,
 ) {
+    /** Creates the RECEIVING record with metadata only. No WAV or submit request is sent. */
+    internal suspend fun announce(draft: RecordingDraft, recordedAt: String, accountId: String): ProcessResult {
+        val kind = draft.kind ?: return ProcessResult.RETRY
+        val id = ContributionId.parse(draft.contributionId).getOrNull() ?: return ProcessResult.RETRY
+        return when (val result = create(draft, kind, id, recordedAt, accountId)) {
+            is Outcome.Success -> ProcessResult.DONE
+            is Outcome.Failure -> if (result.error.sameContent() == true) ProcessResult.DONE else ProcessResult.RETRY
+        }
+    }
+
+    private suspend fun create(draft: RecordingDraft, kind: ContributionKind, id: ContributionId, recordedAt: String?, accountId: String? = null) = run {
+        val resource = draft.metadata.toContributionDraft(kind).toResource(id, recordedAt, deviceInfo)
+        val body = JsonApiDocument(data = JsonApiJson.encodeToJsonElement(resource))
+        api.send(ApiRequest(HttpMethod.Post, CONTRIBUTIONS, jsonApiBody(body)), expectedAccountId = accountId)
+    }
+
+    private fun ApiFailure.sameContent(): Boolean? =
+        (this as? ApiFailure.Conflict)?.takeIf { it.code == ErrorCode.RESOURCE_ALREADY_EXISTS }
+            ?.meta?.get("sameContent")?.let { (it as? JsonPrimitive)?.booleanOrNull }
+
     suspend fun upload(draft: RecordingDraft, recordedAt: String?): UploadResult {
         val kind = draft.kind ?: return UploadResult.Rejected(ErrorCode.REQUIRED_FIELD)
         val id = ContributionId.parse(draft.contributionId).getOrNull() ?: return UploadResult.Rejected(ErrorCode.INVALID_VALUE)
         val takes = draft.confirmedTakes
         if (takes.isEmpty()) return UploadResult.Rejected(ErrorCode.TAKES_INCOMPLETE)
 
-        val resource = draft.metadata.toContributionDraft(kind).toResource(id, recordedAt, deviceInfo)
-        val body = JsonApiDocument(data = JsonApiJson.encodeToJsonElement(resource))
-        var remote = when (val created = api.send(ApiRequest(HttpMethod.Post, CONTRIBUTIONS, jsonApiBody(body)))) {
+        var remote = when (val created = create(draft, kind, id, recordedAt)) {
             is Outcome.Success -> created.value.document?.let(::contribution) ?: return UploadResult.RetryLater
             is Outcome.Failure -> {
                 val error = created.error
-                val sameContent = (error as? ApiFailure.Conflict)
-                    ?.takeIf { it.code == ErrorCode.RESOURCE_ALREADY_EXISTS }
-                    ?.meta?.get("sameContent")?.let { (it as? JsonPrimitive)?.booleanOrNull }
+                val sameContent = error.sameContent()
                 when (sameContent) {
                     // An earlier attempt created it and the answer was lost.
                     true -> when (val found = fetch(id)) {

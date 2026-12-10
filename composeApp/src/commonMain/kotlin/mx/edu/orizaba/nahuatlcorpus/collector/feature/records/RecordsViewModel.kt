@@ -9,23 +9,24 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 import mx.edu.orizaba.nahuatlcorpus.collector.data.upload.RecordAudio
 import mx.edu.orizaba.nahuatlcorpus.collector.data.upload.Submission
 import mx.edu.orizaba.nahuatlcorpus.collector.data.upload.SubmissionFilter
 import mx.edu.orizaba.nahuatlcorpus.collector.data.upload.SubmissionQueue
 import mx.edu.orizaba.nahuatlcorpus.collector.data.upload.SubmissionState
-import mx.edu.orizaba.nahuatlcorpus.collector.data.upload.canRetry
 import mx.edu.orizaba.nahuatlcorpus.collector.data.upload.newestFirst
 import mx.edu.orizaba.nahuatlcorpus.collector.platform.AudioPlayer
 import mx.edu.orizaba.nahuatlcorpus.shared.domain.ContributionKind
 
 /** Chips on the Registros tab: upload state or record type, one at a time. */
 internal enum class RecordsFilter {
-    ALL, PENDING, SENT, WORD, PHRASE, PROBLEMS;
+    ALL, SAVED, PENDING, SENT, WORD, PHRASE, PROBLEMS;
 
     fun matches(item: Submission): Boolean = when (this) {
         ALL -> true
+        SAVED -> SubmissionFilter.SAVED.matches(item)
         PENDING -> SubmissionFilter.PENDING.matches(item)
         SENT -> SubmissionFilter.SENT.matches(item)
         WORD -> item.kind == ContributionKind.WORD
@@ -42,12 +43,13 @@ internal data class RecordsState(
     val filter: RecordsFilter = RecordsFilter.ALL,
     val query: String = "",
     val items: List<Submission> = emptyList(),
-    /** Records waiting to be sent (queued, uploading or retryable). */
+    /** Saved records waiting for the contributor to send them. */
     val unsynced: Int = 0,
     /** Whether any record needs attention; the "Con problema" chip only shows then. */
     val hasProblems: Boolean = false,
     val hasRecords: Boolean = false,
     val syncing: Boolean = false,
+    val sendFailed: Boolean = false,
     val loading: String? = null,
     val playing: String? = null,
     val audioUnavailable: Boolean = false,
@@ -57,6 +59,7 @@ internal sealed interface RecordsIntent {
     data class Filter(val value: RecordsFilter) : RecordsIntent
     data class Search(val query: String) : RecordsIntent
     data object SyncNow : RecordsIntent
+    data class Send(val id: String) : RecordsIntent
     data class Play(val item: Submission) : RecordsIntent
     data object DismissAudioMessage : RecordsIntent
     data object Record : RecordsIntent
@@ -75,20 +78,23 @@ internal class RecordsViewModel(
         RecordsFilter.entries.firstOrNull { it.name == name } ?: RecordsFilter.ALL
     }
     private val query = savedState.getStateFlow(QUERY_KEY, "")
-    private val syncing = MutableStateFlow(false)
+    private val sending = MutableStateFlow(Sending())
+
+    private data class Sending(val busy: Boolean = false, val failed: Boolean = false)
     private val playback = MutableStateFlow(Playback())
 
     private val listed = combine(queue.submissions(accountId), filter, query) { all, selected, text ->
         Listing(all, selected, text, all.filter { selected.matches(it) && it.matchesSearch(text) }.newestFirst())
     }
 
-    val state = combine(listed, syncing, playback, player.positionMs) { list, isSyncing, play, position ->
+    val state = combine(listed, sending, playback, player.positionMs) { list, send, play, position ->
         RecordsState(
             filter = list.filter, query = list.query, items = list.shown,
-            unsynced = list.all.count { it.state == SubmissionState.UPLOADING || it.canRetry },
+            unsynced = list.all.count { it.state == SubmissionState.SAVED },
             hasProblems = list.all.any { it.state == SubmissionState.NEEDS_ATTENTION },
             hasRecords = list.all.isNotEmpty(),
-            syncing = isSyncing,
+            syncing = send.busy,
+            sendFailed = send.failed,
             loading = play.loading,
             playing = play.selected?.takeIf { position != null },
             audioUnavailable = play.unavailable,
@@ -100,20 +106,25 @@ internal class RecordsViewModel(
             is RecordsIntent.Filter -> savedState[FILTER_KEY] = intent.value.name
             is RecordsIntent.Search -> savedState[QUERY_KEY] = intent.query
             RecordsIntent.SyncNow -> syncNow()
+            is RecordsIntent.Send -> syncNow(intent.id)
             is RecordsIntent.Play -> toggle(intent.item)
             RecordsIntent.DismissAudioMessage -> playback.update { it.copy(unavailable = false) }
             RecordsIntent.Record -> Unit // handled by the navigation shell
         }
     }
 
-    private fun syncNow() {
-        if (syncing.value) return
-        syncing.value = true
+    private fun syncNow(id: String? = null) {
+        if (sending.value.busy) return
+        sending.value = Sending(busy = true)
         viewModelScope.launch {
             try {
-                queue.retryNow(accountId)
-            } finally {
-                syncing.value = false
+                if (id == null) queue.sendAll(accountId) else queue.send(accountId, listOf(id))
+                sending.value = Sending()
+            } catch (failure: CancellationException) {
+                sending.value = Sending()
+                throw failure
+            } catch (_: Exception) {
+                sending.value = Sending(failed = true)
             }
         }
     }

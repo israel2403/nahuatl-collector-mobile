@@ -18,6 +18,10 @@ internal data class SubmissionPresentation(
 )
 
 internal fun submissionPresentation(state: SubmissionState, problem: String? = null): SubmissionPresentation = when (state) {
+    SubmissionState.SAVED -> SubmissionPresentation(
+        Res.string.saved_phone, Res.string.saved_phone_hint, Res.string.saved_chip, Res.drawable.ms_save,
+        TepetlColors.surfaceContainer, TepetlColors.primary,
+    )
     SubmissionState.QUEUED -> SubmissionPresentation(
         Res.string.saved, Res.string.saved_hint, Res.string.queued, Res.drawable.ms_save,
         TepetlColors.tertiaryFixed, TepetlColors.onTertiaryFixedVariant,

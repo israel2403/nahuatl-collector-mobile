@@ -1,6 +1,7 @@
 package mx.edu.orizaba.nahuatlcorpus.collector.data.local
 
 import androidx.room3.AutoMigration
+import androidx.room3.ColumnInfo
 import androidx.room3.ConstructedBy
 import androidx.room3.Dao
 import androidx.room3.Insert
@@ -49,6 +50,7 @@ data class SubmissionEntity(
     val schemaVersion: Int,
     val snapshot: String,
     val createdAt: Long,
+    @ColumnInfo(defaultValue = "0") val announced: Boolean = false,
 )
 
 @Dao
@@ -67,6 +69,9 @@ interface SubmissionDao {
 
     @Query("UPDATE submissions SET state = :state, publicCode = :publicCode, problem = :problem WHERE contributionId = :contributionId")
     suspend fun update(contributionId: String, state: String, publicCode: String?, problem: String?)
+
+    @Query("UPDATE submissions SET announced = 1 WHERE contributionId = :contributionId")
+    suspend fun markAnnounced(contributionId: String)
 }
 
 /** Last catalog response, for offline use and conditional requests. */
@@ -89,9 +94,9 @@ interface CatalogCacheDao {
 
 @Database(
     entities = [DraftEntity::class, SubmissionEntity::class, CatalogCacheEntity::class],
-    version = 2,
+    version = 3,
     exportSchema = true,
-    autoMigrations = [AutoMigration(from = 1, to = 2)],
+    autoMigrations = [AutoMigration(from = 1, to = 2), AutoMigration(from = 2, to = 3)],
 )
 @ConstructedBy(CollectorDatabaseConstructor::class)
 abstract class CollectorDatabase : RoomDatabase() {

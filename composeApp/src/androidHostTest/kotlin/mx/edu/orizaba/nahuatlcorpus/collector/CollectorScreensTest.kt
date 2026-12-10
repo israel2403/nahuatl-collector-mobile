@@ -179,6 +179,9 @@ class CollectorScreensTest {
             compose.onNodeWithText(title).assertExists()
             compose.onNodeWithText(message).assertExists()
         }
+        show(SubmissionState.SAVED, "Registro guardado en el teléfono",
+            "Envíalo desde Sincronizar cuando quieras que el especialista lo revise.")
+        compose.onNodeWithText("Enviar ahora").assertExists()
         show(SubmissionState.QUEUED, "Registro guardado", "Se enviará automáticamente en cuanto haya conexión a Internet.")
         show(SubmissionState.UPLOADING, "Enviando registro…", "Estamos subiendo tus 3 tomas. Puedes seguir usando la app.")
         show(SubmissionState.SUBMITTED, "Registro enviado", "Tu grabación ya forma parte del corpus. ¡Gracias por tu aporte!")

@@ -33,6 +33,7 @@ internal fun RecordsScreen(state: RecordsState, scroll: LazyListState, onIntent:
     TabPage(scroll) {
         item { TabHeading(stringResource(Res.string.tab_records)) }
         item { SyncBanner(state, onIntent) }
+        if (state.sendFailed) item { Problem(stringResource(Res.string.sync_retry_failed)) }
         item {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(stringResource(Res.string.records_search_label), style = MaterialTheme.typography.labelLarge)
@@ -65,7 +66,7 @@ internal fun RecordsScreen(state: RecordsState, scroll: LazyListState, onIntent:
             }
         }
         items(state.items, key = { it.contributionId }) { item ->
-            RecordCard(item, loading = state.loading == item.contributionId, playing = state.playing == item.contributionId) {
+            RecordCard(item, { onIntent(RecordsIntent.Send(item.contributionId)) }, loading = state.loading == item.contributionId, playing = state.playing == item.contributionId) {
                 onIntent(RecordsIntent.Play(item))
             }
         }
@@ -78,7 +79,7 @@ private fun SyncBanner(state: RecordsState, onIntent: (RecordsIntent) -> Unit) {
         Modifier.fillMaxWidth().background(TepetlColors.surfaceContainerLow, MaterialTheme.shapes.large).padding(12.dp),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        Text(stringResource(Res.string.records_unsynced, state.unsynced), Modifier.weight(1f),
+        Text(stringResource(Res.string.saved_banner, state.unsynced), Modifier.weight(1f),
             style = MaterialTheme.typography.bodyMedium, color = TepetlColors.onSurfaceVariant)
         Button(
             onClick = { onIntent(RecordsIntent.SyncNow) }, enabled = state.unsynced > 0 && !state.syncing,
@@ -89,7 +90,7 @@ private fun SyncBanner(state: RecordsState, onIntent: (RecordsIntent) -> Unit) {
             if (state.syncing) CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp, color = TepetlColors.primary)
             else SymbolIcon(Res.drawable.nav_sync, size = 20)
             Spacer(Modifier.width(8.dp))
-            Text(stringResource(Res.string.records_sync_now), fontWeight = FontWeight.SemiBold)
+            Text(stringResource(Res.string.send_now), fontWeight = FontWeight.SemiBold)
         }
     }
 }
@@ -118,8 +119,8 @@ private fun FilterChips(state: RecordsState, onIntent: (RecordsIntent) -> Unit) 
 }
 
 @Composable
-private fun RecordCard(item: Submission, loading: Boolean, playing: Boolean, onPlay: () -> Unit) {
-    val status = recordStatus(item.state)
+private fun RecordCard(item: Submission, onSend: () -> Unit, loading: Boolean, playing: Boolean, onPlay: () -> Unit) {
+    val status = submissionPresentation(item.state, item.problem)
     Panel(elevation = 1.dp, spacing = 0.dp, padding = 12.dp) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             val description = stringResource(if (playing) Res.string.records_stop else Res.string.records_play, item.nahuatlText)
@@ -144,22 +145,19 @@ private fun RecordCard(item: Submission, loading: Boolean, playing: Boolean, onP
             }
             Pill(stringResource(status.label), status.fill, status.ink, small = true)
         }
+        if (item.state == SubmissionState.SAVED) {
+            TextButton(onClick = onSend, modifier = Modifier.align(Alignment.End).heightIn(min = 48.dp)) {
+                Text(stringResource(Res.string.send_one))
+            }
+        }
     }
 }
 
-private data class RecordStatus(val label: StringResource, val fill: androidx.compose.ui.graphics.Color, val ink: androidx.compose.ui.graphics.Color)
-
-private fun recordStatus(state: SubmissionState): RecordStatus = when (state) {
-    SubmissionState.SUBMITTED -> RecordStatus(Res.string.records_synced, TepetlColors.secondaryContainer, TepetlColors.onSecondaryContainer)
-    SubmissionState.QUEUED -> RecordStatus(Res.string.records_not_synced, TepetlColors.tertiaryFixed, TepetlColors.onTertiaryFixedVariant)
-    SubmissionState.UPLOADING -> RecordStatus(Res.string.records_syncing, TepetlColors.surfaceContainer, TepetlColors.primary)
-    SubmissionState.NEEDS_ATTENTION -> RecordStatus(Res.string.upload_failed, TepetlColors.errorContainer, TepetlColors.onErrorContainer)
-}
-
 internal val RecordsFilter.label: StringResource get() = when (this) {
+    RecordsFilter.SAVED -> Res.string.saved_count_label
     RecordsFilter.ALL -> Res.string.filter_all
     RecordsFilter.PENDING -> Res.string.filter_pending
-    RecordsFilter.SENT -> Res.string.records_synced
+    RecordsFilter.SENT -> Res.string.filter_sent
     RecordsFilter.WORD -> Res.string.records_filter_word
     RecordsFilter.PHRASE -> Res.string.records_filter_phrase
     RecordsFilter.PROBLEMS -> Res.string.filter_problems
@@ -169,6 +167,7 @@ private fun emptyMessage(state: RecordsState): StringResource = when {
     !state.hasRecords -> Res.string.records_empty
     state.query.isNotBlank() -> Res.string.records_empty_search
     else -> when (state.filter) {
+        RecordsFilter.SAVED -> Res.string.no_saved_to_send
         RecordsFilter.ALL -> Res.string.records_empty
         RecordsFilter.PENDING -> Res.string.records_empty_pending
         RecordsFilter.SENT -> Res.string.records_empty_sent

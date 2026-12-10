@@ -73,7 +73,7 @@
     <string name="saved">Registro guardado</string>
     <string name="saved_hint">Se enviará automáticamente en cuanto haya conexión a Internet.</string>
     <string name="another">Registrar otro audio</string>
-    <string name="queued">Pendiente</string>
+    <string name="queued">En espera de conexión</string>
     <string name="uploading">Enviando</string>
     <string name="submitted">Enviado</string>
     <string name="upload_failed">Error de envío</string>
@@ -225,4 +225,17 @@
         <item quantity="one">%1$d de 3 tomas</item>
         <item quantity="other">%1$d de 3 tomas</item>
     </plurals>
+    <string name="saved_phone">Registro guardado en el teléfono</string>
+    <string name="saved_phone_hint">Envíalo desde Sincronizar cuando quieras que el especialista lo revise.</string>
+    <string name="saved_chip">Guardado</string>
+    <string name="saved_count_label">Guardados</string>
+    <string name="sending_count_label">Por enviar/Enviando</string>
+    <string name="saved_banner">Tienes %1$d registros guardados sin enviar</string>
+    <string name="send_now">Enviar ahora</string>
+    <string name="send_one">Enviar</string>
+    <string name="send_count">Enviar %1$d registros</string>
+    <string name="send_pending">Sincronizar pendientes</string>
+    <string name="no_saved_to_send">No tienes registros guardados sin enviar.</string>
+    <string name="auto_send">Enviar automáticamente al guardar</string>
+    <string name="auto_send_error">No se pudo guardar la preferencia. Intenta de nuevo.</string>
 </resources>

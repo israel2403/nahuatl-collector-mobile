@@ -128,17 +128,20 @@ interface AccessTokens {
 class AuthorizedApi(private val http: JsonApiHttp, private val tokens: AccessTokens) {
     val accountId: String? get() = tokens.accountId
 
-    suspend fun send(request: ApiRequest): Outcome<ApiResponse, ApiFailure> {
+    suspend fun send(request: ApiRequest, expectedAccountId: String? = null): Outcome<ApiResponse, ApiFailure> {
+        if (expectedAccountId != null && tokens.accountId != expectedAccountId) return Outcome.Failure(ApiFailure.Unauthenticated)
         val token = when (val current = tokens.current()) {
             is Outcome.Success -> current.value
             is Outcome.Failure -> return current
         }
+        if (expectedAccountId != null && tokens.accountId != expectedAccountId) return Outcome.Failure(ApiFailure.Unauthenticated)
         val first = http.send(request, token)
         if (first !is Outcome.Failure || first.error != ApiFailure.Unauthenticated) return first
         val renewed = when (val next = tokens.renew(token)) {
             is Outcome.Success -> next.value
             is Outcome.Failure -> return next
         }
+        if (expectedAccountId != null && tokens.accountId != expectedAccountId) return Outcome.Failure(ApiFailure.Unauthenticated)
         return http.send(request, renewed)
     }
 }

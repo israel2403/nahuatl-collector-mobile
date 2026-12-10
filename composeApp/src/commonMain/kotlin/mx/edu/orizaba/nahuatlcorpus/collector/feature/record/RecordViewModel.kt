@@ -67,7 +67,7 @@ data class RecordState(
     val playingTake: Int? = null,
     val flowError: FlowError? = null,
     val problem: RecordProblem? = null,
-    val submission: SubmissionState = SubmissionState.QUEUED,
+    val submission: SubmissionState = SubmissionState.SAVED,
     val submissionProblem: String? = null,
     val publicCode: String? = null,
 )
@@ -94,6 +94,7 @@ sealed interface RecordIntent {
     data object DismissDialog : RecordIntent
     data object Save : RecordIntent
     data object Another : RecordIntent
+    data object SendSaved : RecordIntent
     data object Back : RecordIntent
     data object RetryCatalog : RecordIntent
     data object RetryDraft : RecordIntent
@@ -163,7 +164,7 @@ class RecordViewModel(
                 mutableState.update { current ->
                     val submitted = values.firstOrNull { it.contributionId == current.saved?.contributionId }
                     current.copy(
-                        submission = submitted?.state ?: SubmissionState.QUEUED,
+                        submission = submitted?.state ?: SubmissionState.SAVED,
                         publicCode = submitted?.publicCode,
                         submissionProblem = submitted?.problem,
                     )
@@ -264,6 +265,7 @@ class RecordViewModel(
             })
             RecordIntent.Save -> save()
             RecordIntent.Another -> newDraft()
+            RecordIntent.SendSaved -> current.saved?.let { queue.send(account, listOf(it.contributionId)) }
             RecordIntent.Back -> when {
                 current.dialog != null -> handle(RecordIntent.DismissDialog)
                 current.silencePrompt != null -> handle(RecordIntent.KeepRecording)
@@ -509,7 +511,7 @@ class RecordViewModel(
             drafts.discard(account, draft, keepFiles = true)
             val submitted = submissions.firstOrNull { it.contributionId == draft.contributionId }
             mutableState.update {
-                it.copy(saved = draft, draft = null, submission = submitted?.state ?: SubmissionState.QUEUED,
+                it.copy(saved = draft, draft = null, submission = submitted?.state ?: SubmissionState.SAVED,
                     publicCode = submitted?.publicCode, submissionProblem = submitted?.problem, problem = null)
             }
         } finally {

@@ -43,6 +43,17 @@ class UploadWorker(context: Context, parameters: WorkerParameters) : CoroutineWo
     }
 }
 
+/** Announces metadata only. Its unique work never clears or replaces an upload. */
+class AnnounceWorker(context: Context, parameters: WorkerParameters) : CoroutineWorker(context, parameters) {
+    override suspend fun doWork(): Result {
+        val id = inputData.getString(UploadWorker.KEY_CONTRIBUTION) ?: return Result.failure()
+        return when (CollectorServices.get(applicationContext).queue.announce(id)) {
+            ProcessResult.DONE -> Result.success()
+            ProcessResult.RETRY -> Result.retry()
+        }
+    }
+}
+
 // If WorkManager starts a worker between the state lookup and replacement, the worker
 // waits here before touching the queue or the server.
 private val uploadStateLock = Mutex()
@@ -56,6 +67,15 @@ internal class WorkManagerUploadScheduler(private val context: Context) : Upload
         WorkManager.getInstance(context).enqueueUniqueWork(
             workName(contributionId), ExistingWorkPolicy.KEEP, request(contributionId, expedited = false),
         )
+    }
+
+    override fun scheduleAnnounce(contributionId: String) {
+        val request = OneTimeWorkRequestBuilder<AnnounceWorker>()
+            .setConstraints(Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build())
+            .setBackoffCriteria(BackoffPolicy.EXPONENTIAL, 30, TimeUnit.SECONDS)
+            .setInputData(workDataOf(UploadWorker.KEY_CONTRIBUTION to contributionId))
+            .build()
+        WorkManager.getInstance(context).enqueueUniqueWork("announce-$contributionId", ExistingWorkPolicy.KEEP, request)
     }
 
     override suspend fun scheduleNow(contributionId: String) {

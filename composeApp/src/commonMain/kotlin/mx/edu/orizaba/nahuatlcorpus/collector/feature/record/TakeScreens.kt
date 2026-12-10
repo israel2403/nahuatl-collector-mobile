@@ -21,6 +21,7 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import mx.edu.orizaba.nahuatlcorpus.collector.core.components.*
 import mx.edu.orizaba.nahuatlcorpus.collector.core.theme.TepetlColors
+import mx.edu.orizaba.nahuatlcorpus.collector.data.upload.SubmissionState
 import mx.edu.orizaba.nahuatlcorpus.collector.feature.record.domain.*
 import mx.edu.orizaba.nahuatlcorpus.collector.generated.resources.*
 import mx.edu.orizaba.nahuatlcorpus.shared.domain.REQUIRED_TAKES
@@ -246,6 +247,9 @@ internal fun SavedScreen(state: RecordState, onIntent: (RecordIntent) -> Unit) {
                 Text(clock(take.analysis?.durationMs ?: 0L), style = MaterialTheme.typography.labelMedium)
             }
         }
+    }
+    if (state.submission == SubmissionState.SAVED) {
+        Action(stringResource(Res.string.send_now), { onIntent(RecordIntent.SendSaved) }, symbol = Res.drawable.nav_sync)
     }
     Action(stringResource(Res.string.another), { onIntent(RecordIntent.Another) }, symbol = Res.drawable.ms_mic)
     TextButton(onClick = { onIntent(RecordIntent.Finish) }, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) {

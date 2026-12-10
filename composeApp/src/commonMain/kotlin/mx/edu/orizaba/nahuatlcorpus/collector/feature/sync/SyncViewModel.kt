@@ -21,32 +21,51 @@ internal data class SyncState(
     val summary: SubmissionSummary = SubmissionSummary.of(emptyList()),
     val unsent: List<Submission> = emptyList(),
     val requesting: Boolean = false,
+    val saved: List<Submission> = emptyList(),
+    val selectedIds: Set<String> = emptySet(),
 ) {
     val canRetry: Boolean get() = !requesting && unsent.any { it.canRetry }
 }
 
-internal sealed interface SyncIntent { data object Retry : SyncIntent }
+internal sealed interface SyncIntent {
+    data object Retry : SyncIntent
+    data object Send : SyncIntent
+    data class Toggle(val id: String, val selected: Boolean) : SyncIntent
+}
 internal enum class SyncEffect { RETRYING, FAILED }
 
 internal class SyncViewModel(private val accountId: String, private val queue: SubmissionQueue) : ViewModel() {
     private val requesting = MutableStateFlow(false)
+    private val excluded = MutableStateFlow<Set<String>>(emptySet())
     private val messages = Channel<SyncEffect>(Channel.BUFFERED)
     val effects = messages.receiveAsFlow()
-    val state = combine(queue.submissions(accountId), requesting) { items, busy ->
-        SyncState(SubmissionSummary.of(items), items.filter { it.state != SubmissionState.SUBMITTED }.newestFirst(), busy)
+    val state = combine(queue.submissions(accountId), requesting, excluded) { items, busy, unchecked ->
+        val saved = items.filter { it.state == SubmissionState.SAVED }.newestFirst()
+        SyncState(SubmissionSummary.of(items),
+            items.filter { it.state != SubmissionState.SUBMITTED && it.state != SubmissionState.SAVED }.newestFirst(),
+            busy, saved, saved.map { it.contributionId }.filterNot { it in unchecked }.toSet())
     }.stateIn(viewModelScope, SharingStarted.Eagerly, SyncState())
 
     fun onIntent(intent: SyncIntent) {
         when (intent) {
-            SyncIntent.Retry -> retry()
+            SyncIntent.Retry -> if (state.value.canRetry) request { queue.retryNow(accountId) }
+            SyncIntent.Send -> {
+                val current = state.value
+                if (current.selectedIds.isEmpty()) return
+                request {
+                    if (current.selectedIds.size == current.saved.size) queue.sendAll(accountId)
+                    else queue.send(accountId, current.selectedIds)
+                }
+            }
+            is SyncIntent.Toggle -> if (intent.selected) excluded.value -= intent.id else excluded.value += intent.id
         }
     }
 
-    private fun retry() {
-        if (!state.value.canRetry || !requesting.compareAndSet(false, true)) return
+    private fun request(action: suspend () -> Unit) {
+        if (!requesting.compareAndSet(false, true)) return
         viewModelScope.launch {
             try {
-                queue.retryNow(accountId)
+                action()
                 messages.send(SyncEffect.RETRYING)
             } catch (failure: CancellationException) {
                 throw failure

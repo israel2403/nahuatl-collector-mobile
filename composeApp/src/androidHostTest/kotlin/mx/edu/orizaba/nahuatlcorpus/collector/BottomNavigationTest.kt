@@ -66,7 +66,7 @@ class BottomNavigationTest {
             compose.onNode(hasText(name) and SemanticsMatcher.keyIsDefined(SemanticsProperties.Heading)).assertExists()
         }
         tab("Registros").performClick()
-        compose.onNodeWithText("Frase").performClick().assertIsSelected()
+        compose.onNodeWithText("Frase").performScrollTo().performClick().assertIsSelected()
         compose.runOnIdle { requireNotNull(dispatchBack).invoke() }
         tab("Inicio").assertIsSelected()
         tab("Registros").performClick()
@@ -106,7 +106,7 @@ class BottomNavigationTest {
     fun profileSignOutClearsTheTabShell() {
         mount()
         tab("Perfil").performClick()
-        compose.onNodeWithText("Cerrar sesión").performClick()
+        compose.onNodeWithText("Cerrar sesión").performScrollTo().performClick()
         compose.onNodeWithText("Podrás continuar tu borrador al volver a iniciar sesión.").assertExists()
         compose.onAllNodesWithText("Cerrar sesión").filter(hasClickAction()).onLast().performClick()
         compose.onAllNodes(tabRole).assertCountEquals(0)
@@ -154,6 +154,8 @@ class BottomNavigationTest {
         val queue = object : SubmissionQueue {
             override fun submissions(accountId: String) = MutableStateFlow<List<Submission>>(emptyList())
             override suspend fun enqueue(accountId: String, draft: RecordingDraft) = Unit
+            override suspend fun send(accountId: String, ids: Collection<String>) = Unit
+            override suspend fun sendAll(accountId: String) = Unit
             override suspend fun retryNow(accountId: String) = Unit
         }
         val platform = module {
@@ -182,6 +184,7 @@ class BottomNavigationTest {
             single<MicrophonePermission> { MicrophonePermission { true } }
             single<SubmissionQueue> { queue }
             single<RecordAudio> { RecordAudio { null } }
+            single<AutoSendSettings> { MemoryAutoSendSettings() }
             single { AppVersion("0.1.0") }
         }
         val application = koinApplication { modules(appModule, platform) }

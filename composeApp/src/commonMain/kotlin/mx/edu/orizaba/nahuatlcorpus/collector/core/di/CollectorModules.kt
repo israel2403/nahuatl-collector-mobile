@@ -17,6 +17,8 @@ import mx.edu.orizaba.nahuatlcorpus.collector.data.draft.DraftStore
 import mx.edu.orizaba.nahuatlcorpus.collector.data.draft.RoomDraftStore
 import mx.edu.orizaba.nahuatlcorpus.collector.data.local.CollectorDatabase
 import mx.edu.orizaba.nahuatlcorpus.collector.data.upload.SubmissionQueue
+import mx.edu.orizaba.nahuatlcorpus.collector.data.upload.AutoSendSettings
+import mx.edu.orizaba.nahuatlcorpus.collector.data.upload.MemoryAutoSendSettings
 import mx.edu.orizaba.nahuatlcorpus.collector.feature.home.HomeViewModel
 import mx.edu.orizaba.nahuatlcorpus.collector.data.upload.RecordAudio
 import mx.edu.orizaba.nahuatlcorpus.collector.feature.records.RecordsViewModel
@@ -43,7 +45,7 @@ internal val appModule = module {
     viewModel { (session: Session) -> HomeViewModel(session, get()) }
     viewModel { (accountId: String) -> RecordsViewModel(accountId, get(), get(), get(), get()) }
     viewModel { (accountId: String) -> SyncViewModel(accountId, get()) }
-    viewModel { (session: Session) -> ProfileViewModel(session, get(), get(), get()) }
+    viewModel { (session: Session) -> ProfileViewModel(session, get(), get(), get(), get()) }
     viewModel { (session: Session) ->
         RecordViewModel(session, get(), get(), get(), get(), get(), get(), get(), get())
     }
@@ -57,6 +59,7 @@ internal fun demoModule(name: String, categories: List<CatalogItem>, variants: L
     single<AudioRecorder> { DemoAudioRecorder(get(), get()) }
     single<TakeAnalyzer> { DemoTakeAnalyzer(get()) }
     single<AudioPlayer> { DemoAudioPlayer(get(), get(), get()) }
-    single<SubmissionQueue> { DemoSubmissionQueue(get(), get()) }
+    single<AutoSendSettings> { MemoryAutoSendSettings() }
+    single<SubmissionQueue> { DemoSubmissionQueue(get(), get(), get()) }
     single<RecordAudio> { RecordAudio { it.takeFiles.firstOrNull() } }
 }

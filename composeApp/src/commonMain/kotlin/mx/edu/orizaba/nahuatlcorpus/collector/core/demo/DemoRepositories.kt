@@ -19,6 +19,7 @@ import mx.edu.orizaba.nahuatlcorpus.collector.data.catalog.CatalogItem
 import mx.edu.orizaba.nahuatlcorpus.collector.data.catalog.CatalogRepository
 import mx.edu.orizaba.nahuatlcorpus.collector.data.upload.Submission
 import mx.edu.orizaba.nahuatlcorpus.collector.data.upload.SubmissionQueue
+import mx.edu.orizaba.nahuatlcorpus.collector.data.upload.AutoSendSettings
 import mx.edu.orizaba.nahuatlcorpus.collector.data.upload.SubmissionState
 import mx.edu.orizaba.nahuatlcorpus.collector.feature.record.domain.RecordingDraft
 import mx.edu.orizaba.nahuatlcorpus.shared.domain.Role
@@ -60,6 +61,7 @@ internal class DemoCatalogRepository(
 internal class DemoSubmissionQueue(
     private val files: DemoAudioFiles,
     private val scope: CoroutineScope,
+    private val settings: AutoSendSettings,
 ) : SubmissionQueue {
     private val mutex = Mutex()
     private val records = MutableStateFlow<Map<String, List<Submission>>>(emptyMap())
@@ -73,16 +75,31 @@ internal class DemoSubmissionQueue(
     override suspend fun enqueue(accountId: String, draft: RecordingDraft) = mutex.withLock {
         if (records.value[accountId].orEmpty().any { it.contributionId == draft.contributionId }) return@withLock
         files.archive(accountId, draft)
-        val item = Submission(draft.contributionId, draft.metadata.nahuatlText, SubmissionState.QUEUED,
+        val item = Submission(draft.contributionId, draft.metadata.nahuatlText, if (settings.enabled(accountId)) SubmissionState.QUEUED else SubmissionState.SAVED,
             createdAt = Clock.System.now().toEpochMilliseconds(), kind = draft.kind)
         records.update { it + (accountId to (it[accountId].orEmpty() + item)) }
+        if (item.state == SubmissionState.QUEUED) upload(accountId, item.contributionId)
+    }
+
+    override suspend fun send(accountId: String, ids: Collection<String>) = queueSaved(accountId, ids.toSet())
+
+    override suspend fun sendAll(accountId: String) = queueSaved(accountId, ids = null)
+
+    private suspend fun queueSaved(accountId: String, ids: Set<String>?) = mutex.withLock {
+        for (item in records.value[accountId].orEmpty()) {
+            if (item.state != SubmissionState.SAVED || (ids != null && item.contributionId !in ids)) continue
+            setState(accountId, item.contributionId, SubmissionState.QUEUED)
+            upload(accountId, item.contributionId)
+        }
+    }
+
+    private fun upload(accountId: String, id: String) {
         scope.launch {
             delay(850)
-            setState(accountId, draft.contributionId, SubmissionState.UPLOADING)
+            setState(accountId, id, SubmissionState.UPLOADING)
             delay(1800)
-            setState(accountId, draft.contributionId, SubmissionState.SUBMITTED)
+            setState(accountId, id, SubmissionState.SUBMITTED)
         }
-        Unit
     }
 
     override fun submissions(accountId: String) = records.map { it[accountId].orEmpty() }

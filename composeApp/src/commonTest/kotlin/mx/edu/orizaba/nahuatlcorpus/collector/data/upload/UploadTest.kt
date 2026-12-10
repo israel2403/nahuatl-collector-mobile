@@ -159,6 +159,7 @@ class UploadTest {
             uploader = uploader,
             signedInAccount = { auth.accountId },
             nowMs = { 0 },
+            autoSend = { true },
         )
         queue.enqueue(backend.userId, draft())
         queue.enqueue(backend.userId, draft()) // a second tap on "Guardar registro" is ignored
@@ -191,7 +192,7 @@ class UploadTest {
                 override suspend fun release(accountId: String, contributionId: String) = Unit
             },
             object : UploadScheduler { override fun schedule(contributionId: String) = Unit },
-            uploader, { auth.accountId }, { 0 },
+            uploader, { auth.accountId }, { 0 }, autoSend = { true },
         )
         queue.enqueue(backend.userId, draft(text = "repetido"))
         backend.failures["POST /api/v1/contributions"] = ArrayDeque(listOf(503))
@@ -220,7 +221,7 @@ class UploadTest {
                 override fun schedule(contributionId: String) = Unit
                 override suspend fun scheduleNow(contributionId: String) { scheduled += contributionId }
             },
-            uploader, { auth.accountId }, { 0 },
+            uploader, { auth.accountId }, { 0 }, autoSend = { true },
         )
         queue.enqueue(backend.userId, draft())
         val row = dao.rows.value.single()
@@ -237,6 +238,61 @@ class UploadTest {
         dao.find("try-again")?.state shouldBe "QUEUED"
         dao.find("duplicate")?.problem shouldBe "DUPLICATE_EXPRESSION"
         backend.requests.none { it.startsWith("POST /api/v1/contributions") } shouldBe true
+    }
+
+    @Test
+    fun savedMetadataIsAnnouncedWithoutUploadingAndOnlyTheOwnerCanSend() = runTest {
+        val (auth, uploader) = signedIn()
+        val dao = MemorySubmissionDao()
+        val uploads = mutableListOf<String>()
+        val announcements = mutableListOf<String>()
+        val queue = PersistentSubmissionQueue(
+            dao,
+            object : SubmissionFiles {
+                override suspend fun archive(accountId: String, draft: RecordingDraft) = draft
+                override suspend fun release(accountId: String, contributionId: String) = Unit
+            },
+            object : UploadScheduler {
+                override fun schedule(contributionId: String) { uploads += contributionId }
+                override fun scheduleAnnounce(contributionId: String) { announcements += contributionId }
+            },
+            uploader, { auth.accountId }, { 0 },
+        )
+        queue.enqueue(backend.userId, draft())
+        dao.find(contributionId)?.state shouldBe "SAVED"
+        announcements shouldContainExactly listOf(contributionId)
+        uploads shouldBe emptyList()
+        queue.process(contributionId) shouldBe ProcessResult.DONE
+        queue.announce(contributionId) shouldBe ProcessResult.DONE
+        backend.requests shouldBe emptyList()
+
+        auth.login("ana@example.org", "correcta")
+        backend.requests.clear()
+        backend.failures["POST /api/v1/contributions"] = ArrayDeque(listOf(503))
+        queue.announce(contributionId) shouldBe ProcessResult.RETRY
+        dao.find(contributionId)?.announced shouldBe false
+        queue.announce(contributionId) shouldBe ProcessResult.DONE
+        dao.find(contributionId)?.announced shouldBe true
+        dao.find(contributionId)?.state shouldBe "SAVED"
+        backend.requests shouldContainExactly List(2) { "POST /api/v1/contributions" }
+        val own = requireNotNull(dao.find(contributionId))
+        dao.insert(own.copy(contributionId = "other", accountId = "other"))
+        dao.insert(own.copy(contributionId = "second"))
+        // A crash after POST but before the local flag is saved gets a same-content 409.
+        dao.rows.value = dao.rows.value.map { if (it.contributionId == contributionId) it.copy(announced = false) else it }
+        queue.announce(contributionId) shouldBe ProcessResult.DONE
+        dao.find(contributionId)?.announced shouldBe true
+
+        queue.send(backend.userId, listOf(contributionId, "other"))
+        uploads shouldContainExactly listOf(contributionId)
+        dao.find("other")?.state shouldBe "SAVED"
+        dao.find("second")?.state shouldBe "SAVED"
+        queue.process(contributionId) shouldBe ProcessResult.DONE
+        dao.find(contributionId)?.state shouldBe "SUBMITTED"
+        queue.sendAll(backend.userId)
+        uploads shouldContainExactly listOf(contributionId, "second")
+        dao.find("second")?.state shouldBe "QUEUED"
+        dao.find("other")?.state shouldBe "SAVED"
     }
 
 }
@@ -256,6 +312,10 @@ class MemorySubmissionDao : SubmissionDao {
 
     override suspend fun pending(accountId: String) =
         rows.value.filter { it.accountId == accountId && it.state in setOf("QUEUED", "UPLOADING") }.map { it.contributionId }
+
+    override suspend fun markAnnounced(contributionId: String) {
+        rows.value = rows.value.map { if (it.contributionId == contributionId) it.copy(announced = true) else it }
+    }
 
     override suspend fun update(contributionId: String, state: String, publicCode: String?, problem: String?) {
         rows.value = rows.value.map {

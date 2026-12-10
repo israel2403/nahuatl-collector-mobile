@@ -80,8 +80,13 @@ internal fun HomeScreen(state: HomeState, scroll: LazyListState, onIntent: (Home
                         )
                     }
                     if (state.summary.total == 0) Text(stringResource(Res.string.records_empty))
-                    else SubmissionCounts(state.summary) { onIntent(HomeIntent.Records(it)) }
+                    else SubmissionCounts(state.summary, home = true) { onIntent(HomeIntent.Records(it)) }
                 }
+            }
+            item {
+                Action(stringResource(Res.string.send_pending), { onIntent(HomeIntent.SendPending) },
+                    enabled = state.summary.saved > 0, symbol = Res.drawable.nav_sync)
+                if (state.sendFailed) Problem(stringResource(Res.string.sync_retry_failed))
             }
         }
     }

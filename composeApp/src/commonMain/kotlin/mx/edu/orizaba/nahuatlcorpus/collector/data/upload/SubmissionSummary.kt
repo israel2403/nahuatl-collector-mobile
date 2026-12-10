@@ -3,17 +3,18 @@ package mx.edu.orizaba.nahuatlcorpus.collector.data.upload
 import kotlin.math.roundToInt
 
 internal enum class SubmissionFilter {
-    ALL, PENDING, SENT, PROBLEMS;
+    ALL, SAVED, PENDING, SENT, PROBLEMS;
 
     fun matches(item: Submission): Boolean = when (this) {
         ALL -> true
-        PENDING -> item.state == SubmissionState.QUEUED || item.state == SubmissionState.UPLOADING
+        SAVED -> item.state == SubmissionState.SAVED
+        PENDING -> item.state == SubmissionState.SAVED || item.state == SubmissionState.QUEUED || item.state == SubmissionState.UPLOADING
         SENT -> item.state == SubmissionState.SUBMITTED
         PROBLEMS -> item.state == SubmissionState.NEEDS_ATTENTION
     }
 }
 
-internal data class SubmissionSummary(val pending: Int, val withProblems: Int, val sent: Int, val sentPercent: Int) {
+internal data class SubmissionSummary(val pending: Int, val withProblems: Int, val sent: Int, val sentPercent: Int, val saved: Int = 0) {
     val total: Int get() = pending + withProblems + sent
 
     companion object {
@@ -24,6 +25,7 @@ internal data class SubmissionSummary(val pending: Int, val withProblems: Int, v
                 items.count(SubmissionFilter.PROBLEMS::matches),
                 sent,
                 if (items.isEmpty()) 0 else (100.0 * sent / items.size).roundToInt(),
+                items.count(SubmissionFilter.SAVED::matches),
             )
         }
     }
