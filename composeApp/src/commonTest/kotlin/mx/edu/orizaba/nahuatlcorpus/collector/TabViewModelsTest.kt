@@ -78,7 +78,7 @@ class TabViewModelsTest {
     @Test
     fun recordsFilterAndSortByCreationTime() = withMain { store ->
         val queue = FakeQueue()
-        val model = RecordsViewModel(session.accountId, queue, FakePlayer(), RecordAudio { it.takeFiles.firstOrNull() }).stored(store)
+        val model = RecordsViewModel(session.accountId, queue, FakePlayer(), RecordAudio { _, it -> it.takeFiles.firstOrNull() }).stored(store)
         queue.items.value = listOf(
             item("2", SubmissionState.QUEUED), item("1", SubmissionState.SUBMITTED),
             item("3", SubmissionState.UPLOADING), item("4", SubmissionState.NEEDS_ATTENTION),
@@ -139,9 +139,40 @@ class TabViewModelsTest {
     }
 
     @Test
+    fun profileShowsStoredAccountsAndCountsUnsentRecordsForSignOut() = withMain { store ->
+        val other = session.copy(accountId = "other", fullname = "Otra cuenta")
+        val auth = object : AuthRepository {
+            override val session = MutableStateFlow<Session?>(this@TabViewModelsTest.session)
+            override val accounts = MutableStateFlow(listOf(this@TabViewModelsTest.session, other))
+            override suspend fun switchAccount(accountId: String): Boolean {
+                session.value = accounts.value.firstOrNull { it.accountId == accountId }
+                return session.value != null
+            }
+            override suspend fun login(email: String, password: String) = Outcome.Success(other)
+            override suspend fun logout() = Unit
+        }
+        val queue = FakeQueue()
+        queue.items.value = listOf(item("1", SubmissionState.SAVED), item("2", SubmissionState.QUEUED),
+            item("3", SubmissionState.SUBMITTED))
+        val model = ProfileViewModel(session, auth, queue, AppVersion()).stored(store)
+        runCurrent()
+
+        model.onIntent(ProfileIntent.SignOut)
+        assertEquals(2, model.state.value.pendingSubmissions)
+        model.onIntent(ProfileIntent.Cancel)
+        model.onIntent(ProfileIntent.OpenAccounts)
+        assertEquals(listOf(session, other), model.state.value.accounts)
+        assertTrue(model.state.value.showAccounts)
+        model.onIntent(ProfileIntent.SwitchAccount(other.accountId))
+        runCurrent()
+        assertEquals(other, auth.session.value)
+        assertFalse(model.state.value.showAccounts)
+    }
+
+    @Test
     fun recordsSearchByTextTranslationOrCodeAndFilterByKind() = withMain { store ->
         val queue = FakeQueue()
-        val model = RecordsViewModel(session.accountId, queue, FakePlayer(), RecordAudio { null }).stored(store)
+        val model = RecordsViewModel(session.accountId, queue, FakePlayer(), RecordAudio { _, _ -> null }).stored(store)
         queue.items.value = listOf(
             record("1", "Tepētl", "Montaña", "REG-000016", ContributionKind.WORD),
             record("2", "Kuali tonali", "Buenos días", "REG-000013", ContributionKind.PHRASE),
@@ -170,7 +201,7 @@ class TabViewModelsTest {
     fun sendAllRunsOnceAndPlaybackTogglesTheTappedRecord() = withMain { store ->
         val queue = FakeQueue()
         val player = FakePlayer()
-        val model = RecordsViewModel(session.accountId, queue, player, RecordAudio { "/audio/${it.contributionId}.wav" }).stored(store)
+        val model = RecordsViewModel(session.accountId, queue, player, RecordAudio { _, it -> "/audio/${it.contributionId}.wav" }).stored(store)
         val item = record("1", "Atl", "Agua", null, ContributionKind.WORD, SubmissionState.SAVED)
         queue.items.value = listOf(item)
         runCurrent()
@@ -193,7 +224,7 @@ class TabViewModelsTest {
     fun playbackReportsAudioThatCannotBeLoaded() = withMain { store ->
         val queue = FakeQueue()
         val player = FakePlayer()
-        val model = RecordsViewModel(session.accountId, queue, player, RecordAudio { null }).stored(store)
+        val model = RecordsViewModel(session.accountId, queue, player, RecordAudio { _, _ -> null }).stored(store)
         model.onIntent(RecordsIntent.Play(record("1", "Atl", "Agua", "REG-000001", ContributionKind.WORD))); runCurrent()
         assertTrue(model.state.value.audioUnavailable)
         assertTrue(player.played.isEmpty())

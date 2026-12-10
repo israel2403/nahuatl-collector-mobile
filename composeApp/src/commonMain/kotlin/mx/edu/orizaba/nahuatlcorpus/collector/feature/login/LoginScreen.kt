@@ -27,10 +27,18 @@ import org.jetbrains.compose.resources.stringResource
 
 @Composable
 @OptIn(androidx.compose.ui.ExperimentalComposeUiApi::class)
-internal fun LoginRoute(viewModel: LoginViewModel, onBack: () -> Unit) {
+internal fun LoginRoute(viewModel: LoginViewModel, onBack: () -> Unit, onSignedIn: () -> Unit = {}) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     val keyboard = LocalSoftwareKeyboardController.current
-    LaunchedEffect(viewModel, keyboard) { viewModel.effects.collect { keyboard?.hide() } }
+    val signedIn by rememberUpdatedState(onSignedIn)
+    LaunchedEffect(viewModel, keyboard) {
+        viewModel.effects.collect {
+            when (it) {
+                LoginEffect.HideKeyboard -> keyboard?.hide()
+                LoginEffect.SignedIn -> signedIn()
+            }
+        }
+    }
     LoginScreen(state, onBack, viewModel::onIntent)
 }
 
@@ -40,6 +48,20 @@ internal fun LoginScreen(state: LoginState, onBack: () -> Unit = {}, onIntent: (
     Page(title = null, back = onBack, white = true, spacing = 0.dp) {
         Title(stringResource(Res.string.login), stringResource(Res.string.tagline), centered = true)
         Spacer(Modifier.height(32.dp))
+        if (state.accounts.isNotEmpty()) {
+            Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                state.accounts.forEach { account ->
+                    OutlinedButton(
+                        onClick = { onIntent(LoginIntent.ContinueAs(account.accountId)) },
+                        modifier = Modifier.fillMaxWidth(),
+                        enabled = !state.busy,
+                    ) {
+                        Text(stringResource(Res.string.continue_as, account.fullname))
+                    }
+                }
+            }
+            Spacer(Modifier.height(20.dp))
+        }
         Column(verticalArrangement = Arrangement.spacedBy(20.dp)) {
             val email = stringResource(Res.string.email)
             Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {

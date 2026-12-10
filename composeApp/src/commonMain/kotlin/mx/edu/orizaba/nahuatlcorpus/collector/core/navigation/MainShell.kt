@@ -27,7 +27,13 @@ import org.koin.compose.viewmodel.koinViewModel
 import org.koin.core.parameter.parametersOf
 
 @Composable
-internal fun MainShell(session: Session, onRecord: () -> Unit, onExit: () -> Unit, back: @Composable (() -> Unit) -> Unit) {
+internal fun MainShell(
+    session: Session,
+    onRecord: () -> Unit,
+    onExit: () -> Unit,
+    back: @Composable (() -> Unit) -> Unit,
+    onAddAccount: () -> Unit,
+) {
     val nav = rememberNavController()
     val entry by nav.currentBackStackEntryAsState()
     val current = MainTab.entries.firstOrNull { it.name == entry?.destination?.route } ?: MainTab.HOME
@@ -106,7 +112,10 @@ internal fun MainShell(session: Session, onRecord: () -> Unit, onExit: () -> Uni
             composable(MainTab.PROFILE.name) {
                 val vm = koinViewModel<ProfileViewModel>(parameters = { parametersOf(session) })
                 val state by vm.state.collectAsStateWithLifecycle()
-                ProfileScreen(state, scrolls[MainTab.PROFILE.ordinal], vm::onIntent)
+                ProfileScreen(state, scrolls[MainTab.PROFILE.ordinal]) { intent ->
+                    vm.onIntent(intent)
+                    if (intent == ProfileIntent.AddAccount) onAddAccount()
+                }
             }
         }
         // Own tab back navigation in the same content as the nested NavHost so it saves the outgoing tab.

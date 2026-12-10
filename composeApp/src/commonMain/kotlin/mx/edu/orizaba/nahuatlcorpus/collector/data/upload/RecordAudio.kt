@@ -14,7 +14,7 @@ import mx.edu.orizaba.nahuatlcorpus.shared.jsonapi.Outcome
 /** Finds a playable file for a saved record's first take (the "Ritmo normal" one). */
 fun interface RecordAudio {
     /** Local path, or null when the audio is neither on the phone nor downloadable right now. */
-    suspend fun firstTake(item: Submission): String?
+    suspend fun firstTake(accountId: String, item: Submission): String?
 }
 
 /**
@@ -26,12 +26,16 @@ class CachedRecordAudio(
     private val cacheDir: String,
     private val io: CoroutineDispatcher,
 ) : RecordAudio {
-    override suspend fun firstTake(item: Submission): String? = withContext(io) {
+    override suspend fun firstTake(accountId: String, item: Submission): String? = withContext(io) {
+        if (api.accountId != accountId) return@withContext null
         item.takeFiles.firstOrNull()?.takeIf { SystemFileSystem.exists(Path(it)) }?.let { return@withContext it }
         if (item.state != SubmissionState.SUBMITTED) return@withContext null
-        val cached = Path(cacheDir, "takes", "${item.contributionId}-1.wav")
+        val cached = Path(cacheDir, "takes", accountId, "${item.contributionId}-1.wav")
         if (SystemFileSystem.exists(cached)) return@withContext cached.toString()
-        val response = api.send(ApiRequest(HttpMethod.Get, "$CONTRIBUTIONS/${item.contributionId}/takes/1/audio", accept = WAV))
+        val response = api.send(
+            ApiRequest(HttpMethod.Get, "$CONTRIBUTIONS/${item.contributionId}/takes/1/audio", accept = WAV),
+            expectedAccountId = accountId,
+        )
         val bytes = (response as? Outcome.Success)?.value?.bytes ?: return@withContext null
         try {
             cached.parent?.let { SystemFileSystem.createDirectories(it) }

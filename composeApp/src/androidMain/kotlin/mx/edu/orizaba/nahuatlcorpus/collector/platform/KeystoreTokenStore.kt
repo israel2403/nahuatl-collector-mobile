@@ -14,7 +14,7 @@ import javax.crypto.Cipher
 import javax.crypto.KeyGenerator
 import javax.crypto.SecretKey
 import javax.crypto.spec.GCMParameterSpec
-import mx.edu.orizaba.nahuatlcorpus.collector.data.auth.StoredSession
+import mx.edu.orizaba.nahuatlcorpus.collector.data.auth.StoredAccounts
 import mx.edu.orizaba.nahuatlcorpus.collector.data.auth.TokenStore
 
 /**
@@ -26,32 +26,32 @@ internal class KeystoreTokenStore(context: Context) : TokenStore {
     private val file = File(context.noBackupFilesDir, FILE_NAME)
 
     @Synchronized
-    override fun load(): StoredSession? {
+    override fun load(): StoredAccounts? {
         if (!file.isFile) return null
-        return try {
+        val plaintext = try {
             val buffer = ByteBuffer.wrap(file.readBytes())
             val iv = ByteArray(buffer.get().toInt()).also(buffer::get)
             val sealed = ByteArray(buffer.remaining()).also(buffer::get)
             val cipher = Cipher.getInstance(TRANSFORMATION)
             cipher.init(Cipher.DECRYPT_MODE, key(), GCMParameterSpec(TAG_BITS, iv))
-            StoredSession.decode(cipher.doFinal(sealed).decodeToString())
+            cipher.doFinal(sealed).decodeToString()
         } catch (_: GeneralSecurityException) {
             null
         } catch (_: RuntimeException) {
             null
         } catch (_: java.io.IOException) {
             null
-        } ?: run {
-            clear()
-            null
         }
+        val accounts = plaintext?.let { StoredAccounts.decode(it, onLegacy = ::save) }
+        if (accounts == null) Files.deleteIfExists(file.toPath())
+        return accounts
     }
 
     @Synchronized
-    override fun save(session: StoredSession) {
+    override fun save(accounts: StoredAccounts) {
         val cipher = Cipher.getInstance(TRANSFORMATION)
         cipher.init(Cipher.ENCRYPT_MODE, key())
-        val sealed = cipher.doFinal(StoredSession.encode(session).encodeToByteArray())
+        val sealed = cipher.doFinal(StoredAccounts.encode(accounts).encodeToByteArray())
         val iv = cipher.iv
         val bytes = ByteBuffer.allocate(1 + iv.size + sealed.size).put(iv.size.toByte()).put(iv).put(sealed).array()
         val directory = requireNotNull(file.parentFile).toPath()
@@ -63,11 +63,6 @@ internal class KeystoreTokenStore(context: Context) : TokenStore {
         } finally {
             Files.deleteIfExists(temporary)
         }
-    }
-
-    @Synchronized
-    override fun clear() {
-        Files.deleteIfExists(file.toPath())
     }
 
     private fun key(): SecretKey {

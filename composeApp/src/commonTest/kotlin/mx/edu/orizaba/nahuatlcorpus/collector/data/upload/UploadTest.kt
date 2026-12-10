@@ -46,7 +46,7 @@ class UploadTest {
     private fun TestScope.signedIn(): Pair<RemoteAuthRepository, ContributionUploader> {
         val dispatcher = StandardTestDispatcher(testScheduler)
         val auth = RemoteAuthRepository(backend.http(), MemoryTokenStore(), dispatcher) { backend.now }
-        val uploader = ContributionUploader(AuthorizedApi(backend.http(), auth), dispatcher, "Android 17; Test")
+        val uploader = ContributionUploader(AuthorizedApi(backend.http(), { auth.accountId }, auth::tokensFor), dispatcher, "Android 17; Test")
         return auth to uploader
     }
 
@@ -156,7 +156,8 @@ class UploadTest {
             scheduler = object : UploadScheduler {
                 override fun schedule(contributionId: String) { scheduled += contributionId }
             },
-            uploader = uploader,
+            uploaderFor = { uploader },
+            hasSession = auth::hasSession,
             signedInAccount = { auth.accountId },
             nowMs = { 0 },
             autoSend = { true },
@@ -181,6 +182,47 @@ class UploadTest {
     }
 
     @Test
+    fun backgroundJobsUseOnlyTheRowOwnersTokens() = runTest {
+        val (auth, _) = signedIn()
+        val dispatcher = StandardTestDispatcher(testScheduler)
+        val dao = MemorySubmissionDao()
+        val queue = PersistentSubmissionQueue(
+            dao,
+            object : SubmissionFiles {
+                override suspend fun archive(accountId: String, draft: RecordingDraft) = draft
+                override suspend fun release(accountId: String, contributionId: String) = Unit
+            },
+            object : UploadScheduler { override fun schedule(contributionId: String) = Unit },
+            { id -> ContributionUploader(AuthorizedApi(backend.http(), auth.tokensFor(id)), dispatcher, "Test") },
+            { auth.accountId }, { 0 }, auth::hasSession,
+        )
+        auth.login("ana@example.org", "correcta")
+        queue.enqueue(backend.userId, draft())
+        auth.login("luis@example.org", "correcta")
+
+        queue.announce(contributionId) shouldBe ProcessResult.DONE
+        dao.find(contributionId)?.announced shouldBe true
+        backend.recordingAccounts shouldBe listOf(backend.userId)
+
+        dao.update(contributionId, SubmissionState.QUEUED.name, null, null)
+        queue.process(contributionId) shouldBe ProcessResult.DONE
+        dao.find(contributionId)?.state shouldBe SubmissionState.SUBMITTED.name
+        backend.recordingAccounts.toSet() shouldBe setOf(backend.userId)
+        auth.accountId shouldBe backend.secondUserId
+
+        auth.switchAccount(backend.userId)
+        auth.logout()
+        val waiting = draft().copy(contributionId = "5d1c3f0e-2a6b-4c8d-9e0f-1a2b3c4d5e70")
+        queue.enqueue(backend.userId, waiting)
+        val count = backend.requests.size
+        queue.announce(waiting.contributionId) shouldBe ProcessResult.DONE
+        dao.update(waiting.contributionId, SubmissionState.QUEUED.name, null, null)
+        queue.process(waiting.contributionId) shouldBe ProcessResult.DONE
+        dao.find(waiting.contributionId)?.state shouldBe SubmissionState.QUEUED.name
+        backend.requests.size shouldBe count
+    }
+
+    @Test
     fun theQueueRetriesTransientFailuresAndFlagsRefusals() = runTest {
         val (auth, uploader) = signedIn()
         auth.login("ana@example.org", "correcta")
@@ -192,7 +234,7 @@ class UploadTest {
                 override suspend fun release(accountId: String, contributionId: String) = Unit
             },
             object : UploadScheduler { override fun schedule(contributionId: String) = Unit },
-            uploader, { auth.accountId }, { 0 }, autoSend = { true },
+            { uploader }, { auth.accountId }, { 0 }, auth::hasSession, autoSend = { true },
         )
         queue.enqueue(backend.userId, draft(text = "repetido"))
         backend.failures["POST /api/v1/contributions"] = ArrayDeque(listOf(503))
@@ -221,7 +263,7 @@ class UploadTest {
                 override fun schedule(contributionId: String) = Unit
                 override suspend fun scheduleNow(contributionId: String) { scheduled += contributionId }
             },
-            uploader, { auth.accountId }, { 0 }, autoSend = { true },
+            { uploader }, { auth.accountId }, { 0 }, auth::hasSession, autoSend = { true },
         )
         queue.enqueue(backend.userId, draft())
         val row = dao.rows.value.single()
@@ -256,7 +298,7 @@ class UploadTest {
                 override fun schedule(contributionId: String) { uploads += contributionId }
                 override fun scheduleAnnounce(contributionId: String) { announcements += contributionId }
             },
-            uploader, { auth.accountId }, { 0 },
+            { uploader }, { auth.accountId }, { 0 }, auth::hasSession,
         )
         queue.enqueue(backend.userId, draft())
         dao.find(contributionId)?.state shouldBe "SAVED"
@@ -355,7 +397,7 @@ class UploadTest {
                 override suspend fun release(accountId: String, contributionId: String) = Unit
             },
             object : UploadScheduler { override fun schedule(contributionId: String) = Unit },
-            uploader, { auth.accountId }, { 0 },
+            { uploader }, { auth.accountId }, { 0 }, auth::hasSession,
         )
         queue.enqueue(backend.userId, record)
         return queue to dao

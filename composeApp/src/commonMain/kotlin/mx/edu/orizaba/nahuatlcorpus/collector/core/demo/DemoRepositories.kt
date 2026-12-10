@@ -35,6 +35,14 @@ internal class DemoScope : CoroutineScope {
 internal class DemoAuthRepository(private val contributorName: String) : AuthRepository {
     private val current = MutableStateFlow<Session?>(null)
     override val session = current.asStateFlow()
+    private val saved = MutableStateFlow<List<Session>>(emptyList())
+    override val accounts = saved.asStateFlow()
+
+    override suspend fun switchAccount(accountId: String): Boolean {
+        val account = saved.value.firstOrNull { it.accountId == accountId } ?: return false
+        current.value = account
+        return true
+    }
 
     override suspend fun login(email: String, password: String): Outcome<Session, ApiFailure> {
         delay(250)
@@ -42,12 +50,17 @@ internal class DemoAuthRepository(private val contributorName: String) : AuthRep
             return Outcome.Failure(ApiFailure.Forbidden(ErrorCode.ACCOUNT_DISABLED))
         }
         if (password.isEmpty()) return Outcome.Failure(ApiFailure.Unauthenticated)
-        val contributor = Session("demo-contributor", contributorName, email, setOf(Role.CONTRIBUTOR))
+        val contributor = Session(email.lowercase(), contributorName, email, setOf(Role.CONTRIBUTOR))
+        saved.update { accounts -> accounts.filterNot { it.accountId == contributor.accountId } + contributor }
         current.value = contributor
         return Outcome.Success(contributor)
     }
 
-    override suspend fun logout() { current.value = null }
+    override suspend fun logout() {
+        val id = current.value?.accountId
+        saved.update { accounts -> accounts.filterNot { it.accountId == id } }
+        current.value = saved.value.firstOrNull()
+    }
 }
 
 internal class DemoCatalogRepository(

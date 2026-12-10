@@ -19,7 +19,7 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
-import mx.edu.orizaba.nahuatlcorpus.collector.data.auth.StoredSession
+import mx.edu.orizaba.nahuatlcorpus.collector.data.auth.StoredAccounts
 import mx.edu.orizaba.nahuatlcorpus.collector.data.auth.TokenStore
 import mx.edu.orizaba.nahuatlcorpus.collector.data.remote.JsonApiHttp
 import mx.edu.orizaba.nahuatlcorpus.shared.domain.Sha256
@@ -33,6 +33,7 @@ import mx.edu.orizaba.nahuatlcorpus.shared.jsonapi.getOrNull
  */
 class FakeBackend(var now: Instant = Instant.parse("2026-12-08T12:00:00Z")) {
     val userId = "0b6f3f8e-8d4f-4a39-9a56-5b0b8b0c1d11"
+    val secondUserId = "0b6f3f8e-8d4f-4a39-9a56-5b0b8b0c1d12"
     val requests = mutableListOf<String>()
 
     /** Statuses to answer instead of handling, consumed one per matching request ("PUT /api/v1/…"). */
@@ -45,7 +46,14 @@ class FakeBackend(var now: Instant = Instant.parse("2026-12-08T12:00:00Z")) {
 
     private var issued = 0
     val validAccess = mutableSetOf<String>()
-    var refreshToken: String? = null
+    private val accessOwners = mutableMapOf<String, String>()
+    private val refreshTokens = mutableMapOf<String, String>()
+    val recordingAccounts = mutableListOf<String>()
+    var refreshToken: String?
+        get() = refreshTokens[userId]
+        set(value) {
+            if (value == null) refreshTokens.remove(userId) else refreshTokens[userId] = value
+        }
     var refreshCalls = 0
     var revoked = mutableListOf<String>()
 
@@ -73,6 +81,7 @@ class FakeBackend(var now: Instant = Instant.parse("2026-12-08T12:00:00Z")) {
         val auth = request.headers[HttpHeaders.Authorization]?.removePrefix("Bearer ")
         if (path.startsWith("/api/v1/sessions")) return sessions(request.method, path, body, auth)
         if (auth == null || auth !in validAccess) return error(401, "AUTHENTICATION_REQUIRED")
+        if (path.startsWith("/api/v1/contributions")) recordingAccounts += accessOwners.getValue(auth)
         return recordings(request, path, body)
     }
 
@@ -80,33 +89,41 @@ class FakeBackend(var now: Instant = Instant.parse("2026-12-08T12:00:00Z")) {
         val attributes = attributes(body)
         return when {
             method == HttpMethod.Post && path == "/api/v1/sessions" ->
-                if (attributes["password"]?.jsonPrimitive?.content == "correcta") issue(201) else error(401, "INVALID_CREDENTIALS")
+                if (attributes["password"]?.jsonPrimitive?.content != "correcta") error(401, "INVALID_CREDENTIALS")
+                else issue(201, if (attributes["email"]?.jsonPrimitive?.content == "luis@example.org") secondUserId else userId)
             method == HttpMethod.Post && path == "/api/v1/sessions/refresh" -> {
                 refreshCalls++
-                if (refreshToken != null && attributes["refreshToken"]?.jsonPrimitive?.content == refreshToken) issue(200)
-                else error(401, "INVALID_REFRESH_TOKEN")
+                val token = attributes["refreshToken"]?.jsonPrimitive?.content
+                val id = refreshTokens.entries.firstOrNull { it.value == token }?.key
+                if (id == null) error(401, "INVALID_REFRESH_TOKEN") else issue(200, id)
             }
             method == HttpMethod.Delete && path == "/api/v1/sessions/current" -> {
-                if (auth !in validAccess) return error(401, "AUTHENTICATION_REQUIRED")
-                revoked += attributes["refreshToken"]?.jsonPrimitive?.content.orEmpty()
-                refreshToken = null
+                if (auth == null || auth !in validAccess) return error(401, "AUTHENTICATION_REQUIRED")
+                val id = accessOwners.getValue(auth)
+                val token = attributes["refreshToken"]?.jsonPrimitive?.content
+                if (token == null || refreshTokens[id] != token) return error(401, "INVALID_REFRESH_TOKEN")
+                revoked += token
+                refreshTokens.remove(id)
                 respond("", HttpStatusCode.NoContent)
             }
             else -> error(404, "RESOURCE_NOT_FOUND")
         }
     }
 
-    private fun MockRequestHandleScope.issue(status: Int): HttpResponseData {
+    private fun MockRequestHandleScope.issue(status: Int, id: String): HttpResponseData {
         issued++
         val access = "access-$issued"
-        validAccess.clear()
+        validAccess.removeAll { accessOwners[it] == id }
         validAccess += access
-        refreshToken = "refresh-$issued"
+        accessOwners[access] = id
+        val refresh = "refresh-$issued"
+        refreshTokens[id] = refresh
+        val (name, email) = if (id == userId) "Ana López" to "ana@example.org" else "Luis García" to "luis@example.org"
         return json(status, """{"data":{"type":"sessions","id":"family","attributes":{
             "accessToken":"$access","accessTokenExpiresAt":"${now + 15.minutes}",
-            "refreshToken":"$refreshToken","refreshTokenExpiresAt":"${now + 30.days}"},
-            "relationships":{"user":{"data":{"type":"users","id":"$userId"}}}},
-            "included":[{"type":"users","id":"$userId","attributes":{"fullname":"Ana López","email":"ana@example.org","roles":["CONTRIBUTOR"]}}]}""")
+            "refreshToken":"$refresh","refreshTokenExpiresAt":"${now + 30.days}"},
+            "relationships":{"user":{"data":{"type":"users","id":"$id"}}}},
+            "included":[{"type":"users","id":"$id","attributes":{"fullname":"$name","email":"$email","roles":["CONTRIBUTOR"]}}]}""")
     }
 
     private fun MockRequestHandleScope.recordings(request: HttpRequestData, path: String, body: ByteArray): HttpResponseData {
@@ -194,8 +211,7 @@ class FakeBackend(var now: Instant = Instant.parse("2026-12-08T12:00:00Z")) {
     }
 }
 
-class MemoryTokenStore(var value: StoredSession? = null) : TokenStore {
+class MemoryTokenStore(var value: StoredAccounts? = null) : TokenStore {
     override fun load() = value
-    override fun save(session: StoredSession) { value = session }
-    override fun clear() { value = null }
+    override fun save(accounts: StoredAccounts) { value = accounts }
 }

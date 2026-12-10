@@ -75,12 +75,16 @@ private fun CollectorNavigation(onExit: () -> Unit, back: @Composable (() -> Uni
         val nav = rememberNavController()
         NavHost(nav, startDestination = if (contributor == null) LoginDestination else MainDestination) {
             composable<LoginDestination> {
-                LoginRoute(koinViewModel(), onExit)
+                val close = { if (contributor == null) onExit() else { nav.popBackStack(); Unit } }
+                LoginRoute(koinViewModel(), onBack = close, onSignedIn = {
+                    if (contributor != null) nav.popBackStack()
+                })
             }
             composable<MainDestination> {
                 if (contributor != null) MainShell(
                     contributor, onRecord = { nav.navigate(RecordDestination) { launchSingleTop = true } },
                     onExit = onExit, back = back,
+                    onAddAccount = { nav.navigate(LoginDestination) { launchSingleTop = true } },
                 )
             }
             composable<RecordDestination> {

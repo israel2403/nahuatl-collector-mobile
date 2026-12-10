@@ -34,15 +34,16 @@ enum class ProcessResult { DONE, RETRY }
 
 /**
  * The upload queue, stored in Room so it survives restarts. A contribution is only uploaded with the
- * tokens of its own account: when someone else is signed in it waits until its owner signs in again.
+ * tokens of its own account, whether or not that account is active on screen.
  */
 class PersistentSubmissionQueue(
     private val dao: SubmissionDao,
     private val files: SubmissionFiles,
     private val scheduler: UploadScheduler,
-    private val uploader: ContributionUploader,
+    private val uploaderFor: (String) -> ContributionUploader,
     private val signedInAccount: () -> String?,
     private val nowMs: () -> Long,
+    private val hasSession: (String) -> Boolean,
     private val autoSend: (String) -> Boolean = { false },
 ) : SubmissionQueue {
     private val lock = Mutex()
@@ -101,11 +102,11 @@ class PersistentSubmissionQueue(
 
     suspend fun announce(contributionId: String): ProcessResult {
         val row = dao.find(contributionId) ?: return ProcessResult.DONE
-        if (row.state != SubmissionState.SAVED.name || row.announced || signedInAccount() != row.accountId) {
+        if (row.state != SubmissionState.SAVED.name || row.announced || !hasSession(row.accountId)) {
             return ProcessResult.DONE
         }
         val draft = DraftCodec.decode(row.snapshot, row.schemaVersion) ?: return ProcessResult.DONE
-        return when (uploader.announce(draft, Instant.fromEpochMilliseconds(row.createdAt).toString(), row.accountId)) {
+        return when (uploaderFor(row.accountId).announce(draft, Instant.fromEpochMilliseconds(row.createdAt).toString())) {
             AnnouncementResult.ANNOUNCED -> {
                 dao.markAnnounced(contributionId)
                 ProcessResult.DONE
@@ -150,7 +151,7 @@ class PersistentSubmissionQueue(
             return ProcessResult.DONE
         }
         // Waits for its owner; [resume] schedules it again at their next sign-in.
-        if (signedInAccount() != row.accountId) return ProcessResult.DONE
+        if (!hasSession(row.accountId)) return ProcessResult.DONE
         val draft = DraftCodec.decode(row.snapshot, row.schemaVersion)
         if (draft == null) {
             dao.update(contributionId, SubmissionState.NEEDS_ATTENTION.name, null, "UNREADABLE_DRAFT")
@@ -158,7 +159,7 @@ class PersistentSubmissionQueue(
         }
         dao.update(contributionId, SubmissionState.UPLOADING.name, null, null)
         val result = try {
-            uploader.upload(draft, Instant.fromEpochMilliseconds(row.createdAt).toString())
+            uploaderFor(row.accountId).upload(draft, Instant.fromEpochMilliseconds(row.createdAt).toString())
         } catch (failure: Exception) {
             // Includes cancellation (job stopped by the system): the row must not stay UPLOADING.
             dao.update(contributionId, SubmissionState.QUEUED.name, null, null)

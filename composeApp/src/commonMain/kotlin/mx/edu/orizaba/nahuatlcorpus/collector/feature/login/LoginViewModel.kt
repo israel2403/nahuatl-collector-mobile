@@ -10,6 +10,7 @@ import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import mx.edu.orizaba.nahuatlcorpus.collector.data.auth.AuthRepository
+import mx.edu.orizaba.nahuatlcorpus.collector.data.auth.Session
 import mx.edu.orizaba.nahuatlcorpus.shared.domain.Role
 import mx.edu.orizaba.nahuatlcorpus.shared.jsonapi.ApiFailure
 import mx.edu.orizaba.nahuatlcorpus.shared.jsonapi.ErrorCode
@@ -23,6 +24,7 @@ data class LoginState(
     val busy: Boolean = false,
     val problem: LoginProblem? = null,
     val showHelp: Boolean = false,
+    val accounts: List<Session> = emptyList(),
 ) {
     override fun toString() = "LoginState[redacted]"
 }
@@ -45,18 +47,30 @@ sealed interface LoginIntent {
         override fun toString() = "Password[redacted]"
     }
     data object TogglePassword : LoginIntent
+    data class ContinueAs(val accountId: String) : LoginIntent
     data object Submit : LoginIntent
     data object Help : LoginIntent
     data object CloseHelp : LoginIntent
 }
 
-sealed interface LoginEffect { data object HideKeyboard : LoginEffect }
+sealed interface LoginEffect {
+    data object HideKeyboard : LoginEffect
+    data object SignedIn : LoginEffect
+}
 
 class LoginViewModel(private val auth: AuthRepository) : ViewModel() {
     private val mutableState = MutableStateFlow(LoginState())
     val state = mutableState.asStateFlow()
     private val messages = Channel<LoginEffect>(Channel.BUFFERED)
     val effects = messages.receiveAsFlow()
+
+    init {
+        viewModelScope.launch {
+            auth.accounts.collect { accounts ->
+                mutableState.update { it.copy(accounts = accounts.filter { account -> Role.CONTRIBUTOR in account.roles }) }
+            }
+        }
+    }
 
     fun onIntent(intent: LoginIntent) {
         when (intent) {
@@ -69,6 +83,9 @@ class LoginViewModel(private val auth: AuthRepository) : ViewModel() {
             is LoginIntent.Password -> mutableState.update {
                 if (it.busy) it else it.copy(password = intent.value, problem = null)
             }
+            is LoginIntent.ContinueAs -> authenticate {
+                if (auth.switchAccount(intent.accountId)) null else LoginProblem.InvalidCredentials
+            }
             LoginIntent.Submit -> submit()
         }
     }
@@ -80,17 +97,24 @@ class LoginViewModel(private val auth: AuthRepository) : ViewModel() {
             mutableState.update { it.copy(problem = LoginProblem.MissingFields) }
             return
         }
+        authenticate {
+            when (val result = auth.login(form.email.trim(), form.password)) {
+                is Outcome.Success -> if (Role.CONTRIBUTOR in result.value.roles) null else {
+                    auth.logout()
+                    LoginProblem.ContributorOnly
+                }
+                is Outcome.Failure -> result.error.asLoginProblem()
+            }
+        }
+    }
+
+    private fun authenticate(action: suspend () -> LoginProblem?) {
+        if (state.value.busy) return
         mutableState.update { it.copy(busy = true, problem = null) }
         messages.trySend(LoginEffect.HideKeyboard)
         viewModelScope.launch {
             val problem = try {
-                when (val result = auth.login(form.email.trim(), form.password)) {
-                    is Outcome.Success -> if (Role.CONTRIBUTOR in result.value.roles) null else {
-                        auth.logout()
-                        LoginProblem.ContributorOnly
-                    }
-                    is Outcome.Failure -> result.error.asLoginProblem()
-                }
+                action()
             } catch (failure: CancellationException) {
                 throw failure
             } catch (_: Exception) {
@@ -100,6 +124,7 @@ class LoginViewModel(private val auth: AuthRepository) : ViewModel() {
                 it.copy(busy = false, problem = problem, password = if (problem == null) "" else it.password,
                     showPassword = if (problem == null) false else it.showPassword)
             }
+            if (problem == null) messages.trySend(LoginEffect.SignedIn)
         }
     }
 

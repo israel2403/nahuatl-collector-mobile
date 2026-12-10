@@ -1,6 +1,10 @@
 package mx.edu.orizaba.nahuatlcorpus.collector.feature.profile
 
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.ui.semantics.Role
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
@@ -37,6 +41,11 @@ internal fun ProfileScreen(state: ProfileState, scroll: LazyListState, onIntent:
                             }
                             if (state.settingFailed) Problem(stringResource(Res.string.auto_send_error))
                         }
+                        OutlinedButton(
+                            onClick = { onIntent(ProfileIntent.OpenAccounts) },
+                            modifier = Modifier.fillMaxWidth(),
+                            enabled = !state.signingOut,
+                        ) { Text(stringResource(Res.string.switch_account)) }
                         if (state.logoutFailed) Problem(stringResource(Res.string.logout_failed))
                         Action(stringResource(Res.string.sign_out), { onIntent(ProfileIntent.SignOut) },
                             enabled = !state.signingOut, color = TepetlColors.errorContainer, ink = TepetlColors.onErrorContainer)
@@ -48,11 +57,16 @@ internal fun ProfileScreen(state: ProfileState, scroll: LazyListState, onIntent:
             }
         }
     }
+    if (state.showAccounts) AccountSheet(state, onIntent)
     if (state.confirmSignOut) {
         AlertDialog(
             onDismissRequest = { onIntent(ProfileIntent.Cancel) },
             title = { Text(stringResource(Res.string.sign_out)) },
-            text = { Text(stringResource(if (state.hasPendingSubmissions) Res.string.pending_logout else Res.string.sign_out_hint)) },
+            text = {
+                Text(if (state.pendingSubmissions > 0) {
+                    stringResource(Res.string.pending_logout, state.pendingSubmissions)
+                } else stringResource(Res.string.sign_out_hint))
+            },
             dismissButton = {
                 TextButton(onClick = { onIntent(ProfileIntent.Cancel) }, enabled = !state.signingOut) {
                     Text(stringResource(Res.string.cancel))
@@ -64,5 +78,45 @@ internal fun ProfileScreen(state: ProfileState, scroll: LazyListState, onIntent:
                 }
             },
         )
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun AccountSheet(state: ProfileState, onIntent: (ProfileIntent) -> Unit) {
+    ModalBottomSheet(
+        onDismissRequest = { onIntent(ProfileIntent.CloseAccounts) },
+        containerColor = TepetlColors.surface,
+        contentColor = TepetlColors.onSurface,
+    ) {
+        LazyColumn(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 12.dp)) {
+            item {
+                Text(stringResource(Res.string.switch_account), style = MaterialTheme.typography.titleLarge,
+                    modifier = Modifier.padding(bottom = 12.dp))
+            }
+            items(state.accounts, key = { it.accountId }) { account ->
+                val selected = account.accountId == state.currentAccountId
+                Row(
+                    Modifier.fillMaxWidth().selectable(selected, enabled = !state.switching, role = Role.RadioButton,
+                        onClick = { onIntent(ProfileIntent.SwitchAccount(account.accountId)) }).padding(vertical = 12.dp),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
+                ) {
+                    RadioButton(selected, onClick = null, enabled = !state.switching)
+                    Column {
+                        Text(account.fullname, style = MaterialTheme.typography.titleMedium)
+                        Text(account.email, style = MaterialTheme.typography.bodyMedium, color = TepetlColors.onSurfaceVariant)
+                    }
+                }
+            }
+            if (state.switchFailed) item { Problem(stringResource(Res.string.switch_account_failed)) }
+            item {
+                TextButton(
+                    onClick = { onIntent(ProfileIntent.AddAccount) },
+                    enabled = !state.switching,
+                    modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
+                ) { Text(stringResource(Res.string.add_account)) }
+            }
+        }
     }
 }

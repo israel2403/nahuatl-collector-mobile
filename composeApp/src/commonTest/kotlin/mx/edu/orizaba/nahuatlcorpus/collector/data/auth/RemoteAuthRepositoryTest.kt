@@ -36,7 +36,7 @@ class RemoteAuthRepositoryTest {
         val session = result.shouldBeInstanceOf<Outcome.Success<Session>>().value
         session shouldBe Session(backend.userId, "Ana López", "ana@example.org", setOf(Role.CONTRIBUTOR))
         auth.session.value shouldBe session
-        store.value?.accessToken shouldBe "access-1"
+        store.value?.sessions?.get(backend.userId)?.accessToken shouldBe "access-1"
         store.value.toString().contains("access-1") shouldBe false
     }
 
@@ -47,7 +47,7 @@ class RemoteAuthRepositoryTest {
         auth.login("ana@example.org", "otra") shouldBe Outcome.Failure(ApiFailure.Unauthenticated)
 
         auth.session.value shouldBe null
-        store.value shouldBe null
+        store.value?.sessions.orEmpty() shouldBe emptyMap()
     }
 
     @Test
@@ -67,11 +67,11 @@ class RemoteAuthRepositoryTest {
         auth.login("ana@example.org", "correcta")
         backend.now += 20.minutes
 
-        val tokens = List(5) { async { auth.current() } }.awaitAll()
+        val tokens = List(5) { async { auth.tokensFor(backend.userId).current() } }.awaitAll()
 
         backend.refreshCalls shouldBe 1
         tokens.toSet() shouldBe setOf(Outcome.Success("access-2"))
-        store.value?.refreshToken shouldBe "refresh-2"
+        store.value?.sessions?.get(backend.userId)?.refreshToken shouldBe "refresh-2"
     }
 
     @Test
@@ -81,10 +81,10 @@ class RemoteAuthRepositoryTest {
         backend.refreshToken = null // revoked on the server
         backend.now += 20.minutes
 
-        auth.current() shouldBe Outcome.Failure(ApiFailure.Unauthenticated)
+        auth.tokensFor(backend.userId).current() shouldBe Outcome.Failure(ApiFailure.Unauthenticated)
 
         auth.session.value shouldBe null
-        store.value shouldBe null
+        store.value?.sessions.orEmpty() shouldBe emptyMap()
     }
 
     @Test
@@ -94,10 +94,10 @@ class RemoteAuthRepositoryTest {
         backend.now += 20.minutes
         backend.failures["POST /api/v1/sessions/refresh"] = ArrayDeque(listOf(503))
 
-        auth.current().shouldBeInstanceOf<Outcome.Failure<ApiFailure>>().error.shouldBeInstanceOf<ApiFailure.Transient>()
+        auth.tokensFor(backend.userId).current().shouldBeInstanceOf<Outcome.Failure<ApiFailure>>().error.shouldBeInstanceOf<ApiFailure.Transient>()
 
         auth.session.value shouldNotBe null
-        auth.current() shouldBe Outcome.Success("access-2")
+        auth.tokensFor(backend.userId).current() shouldBe Outcome.Success("access-2")
     }
 
     @Test
@@ -105,7 +105,7 @@ class RemoteAuthRepositoryTest {
         val auth = repository(StandardTestDispatcher(testScheduler))
         auth.login("ana@example.org", "correcta")
         backend.validAccess.clear() // e.g. roles changed: the server no longer accepts this token
-        val api = AuthorizedApi(backend.http(), auth)
+        val api = AuthorizedApi(backend.http(), { auth.accountId }, auth::tokensFor)
 
         val response = api.send(ApiRequest(HttpMethod.Get, "/api/v1/catalog/categories"))
 
@@ -124,7 +124,60 @@ class RemoteAuthRepositoryTest {
 
         backend.revoked shouldContainExactly listOf("refresh-1")
         auth.session.value shouldBe null
-        store.value shouldBe null
+        store.value?.sessions.orEmpty() shouldBe emptyMap()
+    }
+
+    @Test
+    fun storesTwoAccountsAndLogoutKeepsTheOtherAcrossRestart() = runTest {
+        val dispatcher = StandardTestDispatcher(testScheduler)
+        val auth = repository(dispatcher)
+        auth.login("ana@example.org", "correcta")
+        auth.login("luis@example.org", "correcta")
+
+        auth.accountId shouldBe backend.secondUserId
+        auth.accounts.value.map { it.accountId } shouldContainExactly listOf(backend.userId, backend.secondUserId)
+        auth.switchAccount(backend.userId) shouldBe true
+        repository(dispatcher).accountId shouldBe backend.userId
+        auth.logout()
+
+        backend.revoked shouldContainExactly listOf("refresh-1")
+        auth.accountId shouldBe backend.secondUserId
+        val restored = repository(dispatcher)
+        restored.accountId shouldBe backend.secondUserId
+        restored.tokensFor(backend.secondUserId).current() shouldBe Outcome.Success("access-2")
+        restored.tokensFor(backend.userId).current() shouldBe Outcome.Failure(ApiFailure.Unauthenticated)
+    }
+
+    @Test
+    fun refreshRefusalForBackgroundAccountKeepsTheActiveAccount() = runTest {
+        for (status in listOf(401, 403)) {
+            val auth = repository(StandardTestDispatcher(testScheduler))
+            auth.login("ana@example.org", "correcta")
+            auth.login("luis@example.org", "correcta")
+            backend.now += 20.minutes
+            backend.failures["POST /api/v1/sessions/refresh"] = ArrayDeque(listOf(status))
+
+            auth.tokensFor(backend.userId).current() shouldBe Outcome.Failure(ApiFailure.Unauthenticated)
+
+            auth.accountId shouldBe backend.secondUserId
+            store.value?.sessions?.keys shouldBe setOf(backend.secondUserId)
+            auth.tokensFor(backend.secondUserId).current().shouldBeInstanceOf<Outcome.Success<String>>()
+        }
+    }
+
+    @Test
+    fun migratesLegacySingleSessionPayloadAndRedactsAccountStore() {
+        val legacy = """{"accountId":"old","fullname":"Ana","email":"ana@example.org","roles":["CONTRIBUTOR"],
+            "accessToken":"old-access","accessExpiresAtMs":100,"refreshToken":"old-refresh","refreshExpiresAtMs":200}"""
+        var rewritten: StoredAccounts? = null
+        val accounts = requireNotNull(StoredAccounts.decode(legacy) { rewritten = it })
+
+        rewritten shouldBe accounts
+        accounts.current shouldBe "old"
+        accounts.sessions.getValue("old").refreshToken shouldBe "old-refresh"
+        val encoded = StoredAccounts.encode(accounts)
+        StoredAccounts.decode(encoded) { error("already migrated") } shouldBe accounts
+        accounts.toString().contains("old-refresh") shouldBe false
     }
 
     @Test
@@ -136,6 +189,6 @@ class RemoteAuthRepositoryTest {
         auth.logout()
 
         auth.session.value shouldBe null
-        store.value shouldBe null
+        store.value?.sessions.orEmpty() shouldBe emptyMap()
     }
 }

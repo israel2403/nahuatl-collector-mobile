@@ -112,36 +112,40 @@ class JsonApiHttp(private val client: HttpClient, baseUrl: String) {
     }
 }
 
-/** Supplies the signed-in account's access token, renewing it with the refresh token when needed. */
+/** Supplies credentials for a single account, renewing with that account's refresh token. */
 interface AccessTokens {
-    /** The account the tokens belong to, or null when signed out. */
-    val accountId: String?
-
-    /** A token that is not about to expire, or [ApiFailure.Unauthenticated] when signed out. */
+    val accountId: String
     suspend fun current(): Outcome<String, ApiFailure>
-
-    /** Called after the API rejected [rejected]; returns a renewed token (or a newer one already renewed). */
     suspend fun renew(rejected: String): Outcome<String, ApiFailure>
 }
 
-/** Sends requests with the access token, renewing it once when the API answers 401. */
-class AuthorizedApi(private val http: JsonApiHttp, private val tokens: AccessTokens) {
-    val accountId: String? get() = tokens.accountId
+/** Pins the token source for the whole request, including any retry after a 401. */
+class AuthorizedApi(
+    private val http: JsonApiHttp,
+    private val activeAccount: () -> String?,
+    private val tokensFor: (String) -> AccessTokens,
+) {
+    constructor(http: JsonApiHttp, tokens: AccessTokens) : this(http, { tokens.accountId }, { tokens })
+
+    val accountId: String? get() = activeAccount()
 
     suspend fun send(request: ApiRequest, expectedAccountId: String? = null): Outcome<ApiResponse, ApiFailure> {
-        if (expectedAccountId != null && tokens.accountId != expectedAccountId) return Outcome.Failure(ApiFailure.Unauthenticated)
+        val id = accountId ?: return Outcome.Failure(ApiFailure.Unauthenticated)
+        if (expectedAccountId != null && id != expectedAccountId) return Outcome.Failure(ApiFailure.Unauthenticated)
+        val tokens = tokensFor(id)
         val token = when (val current = tokens.current()) {
             is Outcome.Success -> current.value
             is Outcome.Failure -> return current
         }
-        if (expectedAccountId != null && tokens.accountId != expectedAccountId) return Outcome.Failure(ApiFailure.Unauthenticated)
+        if (accountId != id) return Outcome.Failure(ApiFailure.Unauthenticated)
         val first = http.send(request, token)
         if (first !is Outcome.Failure || first.error != ApiFailure.Unauthenticated) return first
+        if (accountId != id) return Outcome.Failure(ApiFailure.Unauthenticated)
         val renewed = when (val next = tokens.renew(token)) {
             is Outcome.Success -> next.value
             is Outcome.Failure -> return next
         }
-        if (expectedAccountId != null && tokens.accountId != expectedAccountId) return Outcome.Failure(ApiFailure.Unauthenticated)
+        if (accountId != id) return Outcome.Failure(ApiFailure.Unauthenticated)
         return http.send(request, renewed)
     }
 }

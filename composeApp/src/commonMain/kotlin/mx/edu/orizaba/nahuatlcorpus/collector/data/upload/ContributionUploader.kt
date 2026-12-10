@@ -68,10 +68,10 @@ class ContributionUploader(
     private val deviceInfo: String,
 ) {
     /** Creates the RECEIVING record with metadata only. No WAV or submit request is sent. */
-    internal suspend fun announce(draft: RecordingDraft, recordedAt: String, accountId: String): AnnouncementResult {
+    internal suspend fun announce(draft: RecordingDraft, recordedAt: String): AnnouncementResult {
         val kind = draft.kind ?: return AnnouncementResult.STOP
         val id = ContributionId.parse(draft.contributionId).getOrNull() ?: return AnnouncementResult.STOP
-        return when (val result = create(draft, kind, id, recordedAt, accountId)) {
+        return when (val result = create(draft, kind, id, recordedAt)) {
             is Outcome.Success -> AnnouncementResult.ANNOUNCED
             is Outcome.Failure -> when {
                 result.error.sameContent() == true -> AnnouncementResult.ANNOUNCED
@@ -81,10 +81,10 @@ class ContributionUploader(
         }
     }
 
-    private suspend fun create(draft: RecordingDraft, kind: ContributionKind, id: ContributionId, recordedAt: String?, accountId: String? = null) = run {
+    private suspend fun create(draft: RecordingDraft, kind: ContributionKind, id: ContributionId, recordedAt: String?) = run {
         val resource = draft.metadata.toContributionDraft(kind).toResource(id, recordedAt, deviceInfo)
         val body = JsonApiDocument(data = JsonApiJson.encodeToJsonElement(resource))
-        api.send(ApiRequest(HttpMethod.Post, CONTRIBUTIONS, jsonApiBody(body)), expectedAccountId = accountId)
+        api.send(ApiRequest(HttpMethod.Post, CONTRIBUTIONS, jsonApiBody(body)))
     }
 
     private fun ApiFailure.sameContent(): Boolean? =

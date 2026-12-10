@@ -114,6 +114,34 @@ class BottomNavigationTest {
     }
 
     @Test
+    fun profileAccountSheetShowsStoredAccountsAndSwitchesBackToInicio() {
+        mount(twoAccounts = true)
+        tab("Perfil").performClick()
+        compose.onNodeWithText("Cambiar de cuenta").performScrollTo().performClick()
+        compose.onNodeWithText("Agregar otra cuenta").assertExists()
+        val selectedRadio = SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.RadioButton) and
+            hasText("ana@example.invalid")
+        compose.onNode(selectedRadio).assertIsSelected()
+        compose.onNodeWithText("luis@example.invalid").performClick()
+        tab("Inicio").assertIsSelected()
+        tab("Perfil").performClick()
+        compose.onNodeWithText("Luis García").assertExists()
+    }
+
+    @Test
+    fun addAccountOpensLoginAndCanReturnWithAStoredAccount() {
+        mount(twoAccounts = true)
+        tab("Perfil").performClick()
+        compose.onNodeWithText("Cambiar de cuenta").performScrollTo().performClick()
+        compose.onNodeWithText("Agregar otra cuenta").performClick()
+        compose.onNodeWithText("Correo electrónico").assertExists()
+        compose.onNodeWithText("Continuar como Luis García").performScrollTo().performClick()
+        tab("Inicio").assertIsSelected()
+        tab("Perfil").performClick()
+        compose.onNodeWithText("Luis García").assertExists()
+    }
+
+    @Test
     fun prototypeVectorsLoadWithPaths() {
         compose.setContent {
             TepetlTheme {
@@ -131,10 +159,16 @@ class BottomNavigationTest {
 
     private fun tab(name: String) = compose.onNode(tabRole and hasText(name))
 
-    private fun mount(draft: RecordingDraft? = null, signedIn: Boolean = true) {
+    private fun mount(draft: RecordingDraft? = null, signedIn: Boolean = true, twoAccounts: Boolean = false) {
         val account = Session("account", "Ana García", "ana@example.invalid", setOf(mx.edu.orizaba.nahuatlcorpus.shared.domain.Role.CONTRIBUTOR))
+        val other = account.copy(accountId = "other", fullname = "Luis García", email = "luis@example.invalid")
         val auth = object : AuthRepository {
             override val session = MutableStateFlow<Session?>(account.takeIf { signedIn })
+            override val accounts = MutableStateFlow(if (twoAccounts) listOf(account, other) else listOfNotNull(session.value))
+            override suspend fun switchAccount(accountId: String): Boolean {
+                session.value = accounts.value.firstOrNull { it.accountId == accountId } ?: return false
+                return true
+            }
             override suspend fun login(email: String, password: String): Outcome<Session, Nothing> {
                 session.value = account
                 return Outcome.Success(account)
@@ -183,7 +217,7 @@ class BottomNavigationTest {
             single<DraftAudioPaths> { DraftAudioPaths { _, _, _ -> "take.wav" } }
             single<MicrophonePermission> { MicrophonePermission { true } }
             single<SubmissionQueue> { queue }
-            single<RecordAudio> { RecordAudio { null } }
+            single<RecordAudio> { RecordAudio { _, _ -> null } }
             single<AutoSendSettings> { MemoryAutoSendSettings() }
             single { AppVersion("0.1.0") }
         }

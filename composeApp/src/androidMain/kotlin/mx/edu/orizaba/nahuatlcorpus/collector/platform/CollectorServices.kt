@@ -14,9 +14,6 @@ import kotlin.time.Clock
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.flow.filterNotNull
-import kotlinx.coroutines.flow.map
-import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import mx.edu.orizaba.nahuatlcorpus.collector.data.auth.RemoteAuthRepository
@@ -56,7 +53,7 @@ internal class CollectorServices private constructor(context: Context) {
     private val http = JsonApiHttp(client, apiBaseUrl(app))
 
     val auth = RemoteAuthRepository(http, KeystoreTokenStore(app), Dispatchers.IO, now)
-    private val api = AuthorizedApi(http, auth)
+    private val api = AuthorizedApi(http, { auth.accountId }, auth::tokensFor)
 
     val recordAudio = CachedRecordAudio(api, app.cacheDir.absolutePath, Dispatchers.IO)
 
@@ -74,16 +71,28 @@ internal class CollectorServices private constructor(context: Context) {
         dao = database.submissionDao(),
         files = files,
         scheduler = WorkManagerUploadScheduler(app),
-        uploader = ContributionUploader(api, Dispatchers.IO, "Android ${Build.VERSION.RELEASE}; ${Build.MANUFACTURER} ${Build.MODEL}"),
+        uploaderFor = { id ->
+            ContributionUploader(
+                AuthorizedApi(http, auth.tokensFor(id)), Dispatchers.IO,
+                "Android ${Build.VERSION.RELEASE}; ${Build.MANUFACTURER} ${Build.MODEL}",
+            )
+        },
+        hasSession = auth::hasSession,
         signedInAccount = { auth.accountId },
         nowMs = { now().toEpochMilliseconds() },
         autoSend = autoSend::enabled,
     )
 
     init {
-        // Whenever someone is signed in (app start or login), their unfinished uploads go back in line.
+        // Restore unfinished work for all stored accounts at startup and after a sign-in.
         scope.launch {
-            auth.session.map { it?.accountId }.distinctUntilChanged().filterNotNull().collect { queue.resume(it) }
+            var scheduled = emptyMap<String, Long>()
+            auth.sessionStarts.collect { accounts ->
+                for ((id, generation) in accounts) {
+                    if (scheduled[id] != generation && auth.hasSession(id)) queue.resume(id)
+                }
+                scheduled = accounts
+            }
         }
     }
 

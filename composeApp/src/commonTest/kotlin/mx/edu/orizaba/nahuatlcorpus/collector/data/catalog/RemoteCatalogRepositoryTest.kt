@@ -29,7 +29,7 @@ class RemoteCatalogRepositoryTest {
     fun listsActiveItemsInOrderAndServesTheCopyOffline() = runTest {
         val auth = RemoteAuthRepository(backend.http(), MemoryTokenStore(), StandardTestDispatcher(testScheduler)) { backend.now }
         auth.login("ana@example.org", "correcta")
-        val catalog = RemoteCatalogRepository(AuthorizedApi(backend.http(), auth), cache, { nowMs })
+        val catalog = RemoteCatalogRepository(AuthorizedApi(backend.http(), { auth.accountId }, auth::tokensFor), cache, { nowMs })
 
         catalog.categories() shouldBe Outcome.Success(expected)
 
@@ -48,7 +48,7 @@ class RemoteCatalogRepositoryTest {
     fun withoutACopyAnOfflineFailureIsReported() = runTest {
         val auth = RemoteAuthRepository(backend.http(), MemoryTokenStore(), StandardTestDispatcher(testScheduler)) { backend.now }
         auth.login("ana@example.org", "correcta")
-        val catalog = RemoteCatalogRepository(AuthorizedApi(backend.http(), auth), cache, { nowMs })
+        val catalog = RemoteCatalogRepository(AuthorizedApi(backend.http(), { auth.accountId }, auth::tokensFor), cache, { nowMs })
         backend.failures["GET /api/v1/catalog/categories"] = ArrayDeque(listOf(503))
 
         catalog.categories().shouldBeInstanceOf<Outcome.Failure<ApiFailure>>()

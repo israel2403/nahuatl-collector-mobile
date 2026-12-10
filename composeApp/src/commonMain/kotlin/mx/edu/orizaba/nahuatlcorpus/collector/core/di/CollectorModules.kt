@@ -61,5 +61,5 @@ internal fun demoModule(name: String, categories: List<CatalogItem>, variants: L
     single<AudioPlayer> { DemoAudioPlayer(get(), get(), get()) }
     single<AutoSendSettings> { MemoryAutoSendSettings() }
     single<SubmissionQueue> { DemoSubmissionQueue(get(), get(), get()) }
-    single<RecordAudio> { RecordAudio { it.takeFiles.firstOrNull() } }
+    single<RecordAudio> { RecordAudio { _, it -> it.takeFiles.firstOrNull() } }
 }

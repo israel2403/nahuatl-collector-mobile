@@ -36,12 +36,40 @@ class LoginViewModelTest {
                 model.onIntent(LoginIntent.Submit)
                 assertEquals(true, expectMostRecentItem().busy)
                 runCurrent()
-                val state = awaitItem()
+                val state = expectMostRecentItem()
                 assertFalse(state.busy)
                 assertEquals("", state.password)
                 assertNull(state.problem)
                 assertEquals(session, auth.session.value)
             }
+        } finally {
+            Dispatchers.resetMain()
+        }
+    }
+
+    @Test
+    fun offersStoredAccountsAndContinuesWithoutSubmittingCredentials() = runTest {
+        Dispatchers.setMain(StandardTestDispatcher(testScheduler))
+        try {
+            val saved = Session("saved", "Ana", "ana@example.invalid", setOf(Role.CONTRIBUTOR))
+            val auth = object : AuthRepository {
+                override val session = MutableStateFlow<Session?>(null)
+                override val accounts = MutableStateFlow(listOf(saved))
+                override suspend fun login(email: String, password: String): Outcome<Session, ApiFailure> =
+                    error("A stored account does not need a password")
+                override suspend fun switchAccount(accountId: String): Boolean {
+                    session.value = accounts.value.singleOrNull { it.accountId == accountId }
+                    return session.value != null
+                }
+                override suspend fun logout() = Unit
+            }
+            val model = LoginViewModel(auth)
+            runCurrent()
+            assertEquals(listOf(saved), model.state.value.accounts)
+            model.onIntent(LoginIntent.ContinueAs(saved.accountId))
+            runCurrent()
+            assertEquals(saved, auth.session.value)
+            assertFalse(model.state.value.busy)
         } finally {
             Dispatchers.resetMain()
         }

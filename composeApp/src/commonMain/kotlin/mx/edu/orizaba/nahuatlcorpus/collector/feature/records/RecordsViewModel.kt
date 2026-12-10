@@ -140,7 +140,7 @@ internal class RecordsViewModel(
         player.stop()
         playback.value = Playback(loading = id)
         viewModelScope.launch {
-            val path = audio.firstTake(item)
+            val path = audio.firstTake(accountId, item)
             if (path == null) {
                 playback.value = Playback(unavailable = true)
                 return@launch

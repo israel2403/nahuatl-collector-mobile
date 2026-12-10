@@ -20,7 +20,12 @@ internal data class ProfileState(
     val name: String,
     val email: String,
     val version: String?,
-    val hasPendingSubmissions: Boolean = false,
+    val pendingSubmissions: Int = 0,
+    val accounts: List<Session> = emptyList(),
+    val currentAccountId: String? = null,
+    val showAccounts: Boolean = false,
+    val switching: Boolean = false,
+    val switchFailed: Boolean = false,
     val confirmSignOut: Boolean = false,
     val signingOut: Boolean = false,
     val logoutFailed: Boolean = false,
@@ -30,6 +35,10 @@ internal data class ProfileState(
 )
 
 internal sealed interface ProfileIntent {
+    data object OpenAccounts : ProfileIntent
+    data object CloseAccounts : ProfileIntent
+    data object AddAccount : ProfileIntent
+    data class SwitchAccount(val accountId: String) : ProfileIntent
     data object SignOut : ProfileIntent
     data object Cancel : ProfileIntent
     data object Confirm : ProfileIntent
@@ -43,20 +52,30 @@ internal class ProfileViewModel(
     version: AppVersion,
     private val settings: AutoSendSettings = MemoryAutoSendSettings(),
 ) : ViewModel() {
-    private val mutableState = MutableStateFlow(ProfileState(session.fullname, session.email, version.name, autoSend = settings.enabled(session.accountId)))
+    private val mutableState = MutableStateFlow(ProfileState(session.fullname, session.email, version.name,
+        currentAccountId = session.accountId, autoSend = settings.enabled(session.accountId)))
     val state = mutableState.asStateFlow()
 
     init {
         viewModelScope.launch {
+            auth.accounts.collect { accounts -> mutableState.update { it.copy(accounts = accounts) } }
+        }
+        viewModelScope.launch {
             queue.submissions(session.accountId).collect { items ->
-                mutableState.update { it.copy(hasPendingSubmissions = items.any { item -> item.state != SubmissionState.SUBMITTED }) }
+                val pending = items.count {
+                    it.state == SubmissionState.SAVED || it.state == SubmissionState.QUEUED
+                }
+                mutableState.update { it.copy(pendingSubmissions = pending) }
             }
         }
     }
 
     fun onIntent(intent: ProfileIntent) {
-        if (state.value.signingOut) return
+        if (state.value.signingOut || state.value.switching) return
         when (intent) {
+            ProfileIntent.OpenAccounts -> mutableState.update { it.copy(showAccounts = true, switchFailed = false) }
+            ProfileIntent.CloseAccounts, ProfileIntent.AddAccount -> mutableState.update { it.copy(showAccounts = false) }
+            is ProfileIntent.SwitchAccount -> switchAccount(intent.accountId)
             is ProfileIntent.SetAutoSend -> if (!state.value.changingAutoSend) {
                 mutableState.update { it.copy(changingAutoSend = true, settingFailed = false) }
                 viewModelScope.launch {
@@ -89,6 +108,21 @@ internal class ProfileViewModel(
                     }
                 }
             }
+        }
+    }
+
+    private fun switchAccount(id: String) {
+        if (!state.value.showAccounts || state.value.accounts.none { it.accountId == id }) return
+        mutableState.update { it.copy(switching = true, switchFailed = false) }
+        viewModelScope.launch {
+            val switched = try {
+                auth.switchAccount(id)
+            } catch (failure: CancellationException) {
+                throw failure
+            } catch (_: Exception) {
+                false
+            }
+            mutableState.update { it.copy(switching = false, showAccounts = !switched, switchFailed = !switched) }
         }
     }
 }

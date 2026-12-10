@@ -21,14 +21,29 @@ data class StoredSession(
 
     override fun toString(): String = "StoredSession(accountId=$accountId, roles=$roles)"
 
+}
+
+@Serializable
+data class StoredAccounts(
+    val current: String?,
+    val sessions: Map<String, StoredSession>,
+) {
+    override fun toString(): String = "StoredAccounts[redacted]"
+
     companion object {
         private val json = Json { ignoreUnknownKeys = true }
+        internal val empty = StoredAccounts(null, emptyMap())
 
-        fun encode(session: StoredSession): String = json.encodeToString(serializer(), session)
+        fun encode(accounts: StoredAccounts): String = json.encodeToString(serializer(), accounts)
 
-        /** Null for unreadable data (corrupt or written by an incompatible version). */
-        fun decode(text: String): StoredSession? = try {
-            json.decodeFromString(serializer(), text)
+        /** The previous format stored a single session at the root of the same encrypted file. */
+        fun decode(text: String, onLegacy: (StoredAccounts) -> Unit = {}): StoredAccounts? =
+            decodeOrNull<StoredAccounts>(text)?.takeIf { accounts ->
+                accounts.sessions.all { (id, session) -> id == session.accountId }
+            } ?: decodeOrNull<StoredSession>(text)?.let { StoredAccounts(it.accountId, mapOf(it.accountId to it)).also(onLegacy) }
+
+        private inline fun <reified T> decodeOrNull(text: String): T? = try {
+            json.decodeFromString<T>(text)
         } catch (_: SerializationException) {
             null
         } catch (_: IllegalArgumentException) {
@@ -38,13 +53,10 @@ data class StoredSession(
 }
 
 /**
- * Keeps the session across restarts. Implementations must encrypt at rest (Android: a key in the
- * Android Keystore) and must not leak the tokens to backups. Calls are blocking and fast.
+ * Keeps accounts across restarts. Implementations must encrypt at rest and exclude tokens from
+ * backups. Calls are blocking and fast.
  */
 interface TokenStore {
-    fun load(): StoredSession?
-
-    fun save(session: StoredSession)
-
-    fun clear()
+    fun load(): StoredAccounts?
+    fun save(accounts: StoredAccounts)
 }
