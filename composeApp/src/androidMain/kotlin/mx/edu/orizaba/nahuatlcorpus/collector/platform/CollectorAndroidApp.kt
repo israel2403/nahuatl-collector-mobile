@@ -1,0 +1,112 @@
+package mx.edu.orizaba.nahuatlcorpus.collector.platform
+
+import android.Manifest
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import android.content.pm.PackageManager
+import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.remember
+import androidx.compose.ui.platform.LocalContext
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewmodel.compose.viewModel
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.Dispatchers
+import mx.edu.orizaba.nahuatlcorpus.collector.App
+import mx.edu.orizaba.nahuatlcorpus.collector.collectorModules
+import mx.edu.orizaba.nahuatlcorpus.collector.data.auth.AuthRepository
+import mx.edu.orizaba.nahuatlcorpus.collector.data.catalog.CatalogRepository
+import mx.edu.orizaba.nahuatlcorpus.collector.data.draft.DraftFiles
+import mx.edu.orizaba.nahuatlcorpus.collector.data.local.CollectorDatabase
+import mx.edu.orizaba.nahuatlcorpus.collector.data.upload.SubmissionQueue
+import mx.edu.orizaba.nahuatlcorpus.collector.data.upload.AutoSendSettings
+import mx.edu.orizaba.nahuatlcorpus.collector.data.upload.RecordAudio
+import mx.edu.orizaba.nahuatlcorpus.collector.feature.profile.AppVersion
+import org.koin.core.KoinApplication
+import org.koin.core.module.Module
+import org.koin.dsl.koinApplication
+import org.koin.dsl.onClose
+import org.koin.dsl.module
+
+/** Android composition root: real audio, identity-service login, recording-service catalog and uploads. */
+@Composable
+fun CollectorAndroidApp(onExit: () -> Unit) {
+    val context = LocalContext.current.applicationContext
+    val owner = viewModel<CollectorContainer> { CollectorContainer() }
+    val launcher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {
+        owner.pendingPermission?.complete(it)
+    }
+    DisposableEffect(owner, launcher) {
+        val request = { launcher.launch(Manifest.permission.RECORD_AUDIO) }
+        owner.requestPermission = request
+        onDispose {
+            if (owner.requestPermission === request) owner.requestPermission = null
+        }
+    }
+    val audioScope = owner.audioScope
+    val platform = remember(context, owner) {
+        val services = CollectorServices.get(context)
+        module {
+            single<CollectorDatabase> { services.database }
+            single<DraftFiles> { services.files }
+            single<DraftAudioPaths> { services.files }
+            single<AuthRepository> { services.auth }
+            single {
+                @Suppress("DEPRECATION")
+                val name = runCatching { context.packageManager.getPackageInfo(context.packageName, 0).versionName }.getOrNull()
+                AppVersion(name)
+            }
+            single<CatalogRepository> { services.catalog }
+            single<SubmissionQueue> { services.queue }
+            single<AutoSendSettings> { services.autoSend }
+            single<RecordAudio> { services.recordAudio }
+            single<AudioRecorder> { AndroidAudioRecorder(context, audioScope) }
+            single<TakeAnalyzer> { WavTakeAnalyzer() }
+            single<AudioPlayer> { AndroidAudioPlayer(audioScope) } onClose { it?.stop() }
+            single<MicrophonePermission> {
+                MicrophonePermission {
+                    context.checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED ||
+                        owner.askPermission()
+                }
+            }
+        }
+    }
+    val modules = collectorModules(platform)
+    val container = remember(owner) { owner.container(modules) }
+    App(container, onExit) { onBack -> BackHandler(onBack = onBack) }
+}
+
+private class CollectorContainer : ViewModel() {
+    /** Outlives screens and configuration changes, so a recording is not cut by a rotation. */
+    val audioScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+
+    private var application: KoinApplication? = null
+    var requestPermission: (() -> Unit)? = null
+    var pendingPermission: CompletableDeferred<Boolean>? = null
+        private set
+
+    fun container(modules: List<Module>): KoinApplication =
+        application ?: koinApplication { modules(modules) }.also { application = it }
+
+    suspend fun askPermission(): Boolean {
+        val request = requestPermission ?: return false
+        val result = CompletableDeferred<Boolean>()
+        pendingPermission = result
+        return try {
+            request()
+            result.await()
+        } finally {
+            pendingPermission = null
+        }
+    }
+
+    override fun onCleared() {
+        pendingPermission?.cancel()
+        application?.close()
+        audioScope.cancel()
+    }
+}

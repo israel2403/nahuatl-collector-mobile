@@ -1,0 +1,132 @@
+package mx.edu.orizaba.nahuatlcorpus.collector.feature.login
+
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.autofill.ContentType
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.autofill.contentType
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextDecoration
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.input.VisualTransformation
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import mx.edu.orizaba.nahuatlcorpus.collector.core.components.*
+import mx.edu.orizaba.nahuatlcorpus.collector.core.theme.TepetlColors
+import mx.edu.orizaba.nahuatlcorpus.collector.generated.resources.*
+import org.jetbrains.compose.resources.stringResource
+
+@Composable
+@OptIn(androidx.compose.ui.ExperimentalComposeUiApi::class)
+internal fun LoginRoute(viewModel: LoginViewModel, onBack: () -> Unit, onSignedIn: () -> Unit = {}) {
+    val state by viewModel.state.collectAsStateWithLifecycle()
+    val keyboard = LocalSoftwareKeyboardController.current
+    val signedIn by rememberUpdatedState(onSignedIn)
+    LaunchedEffect(viewModel, keyboard) {
+        viewModel.effects.collect {
+            when (it) {
+                LoginEffect.HideKeyboard -> keyboard?.hide()
+                LoginEffect.SignedIn -> signedIn()
+            }
+        }
+    }
+    LoginScreen(state, onBack, viewModel::onIntent)
+}
+
+@Composable
+internal fun LoginScreen(state: LoginState, onBack: () -> Unit = {}, onIntent: (LoginIntent) -> Unit) {
+    val submit = { onIntent(LoginIntent.Submit) }
+    Page(title = null, back = onBack, white = true, spacing = 0.dp) {
+        Title(stringResource(Res.string.login), stringResource(Res.string.tagline), centered = true)
+        Spacer(Modifier.height(32.dp))
+        if (state.accounts.isNotEmpty()) {
+            Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                state.accounts.forEach { account ->
+                    OutlinedButton(
+                        onClick = { onIntent(LoginIntent.ContinueAs(account.accountId)) },
+                        modifier = Modifier.fillMaxWidth(),
+                        enabled = !state.busy,
+                    ) {
+                        Text(stringResource(Res.string.continue_as, account.fullname))
+                    }
+                }
+            }
+            Spacer(Modifier.height(20.dp))
+        }
+        Column(verticalArrangement = Arrangement.spacedBy(20.dp)) {
+            val email = stringResource(Res.string.email)
+            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Text(email, style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.SemiBold)
+                FormInput(
+                    value = state.email, onChange = { onIntent(LoginIntent.Email(it)) },
+                    hint = stringResource(Res.string.email_hint),
+                    modifier = Modifier.contentType(ContentType.EmailAddress).semantics { contentDescription = email },
+                    icon = Res.drawable.ms_person, fill = TepetlColors.surfaceContainerLowest, login = true,
+                    enabled = !state.busy,
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email, imeAction = ImeAction.Next),
+                )
+            }
+            val password = stringResource(Res.string.password)
+            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Text(password, style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.SemiBold)
+                FormInput(
+                    value = state.password, onChange = { onIntent(LoginIntent.Password(it)) },
+                    hint = stringResource(Res.string.password_hint),
+                    modifier = Modifier.contentType(ContentType.Password).semantics { contentDescription = password },
+                    icon = Res.drawable.login_lock, fill = TepetlColors.surfaceContainerLowest, login = true,
+                    enabled = !state.busy,
+                    transformation = if (state.showPassword) VisualTransformation.None else PasswordVisualTransformation(),
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password, imeAction = ImeAction.Done),
+                    keyboardActions = KeyboardActions(onDone = { submit() }),
+                    trailing = {
+                        IconButton(onClick = { onIntent(LoginIntent.TogglePassword) }) {
+                            SymbolIcon(Res.drawable.login_visibility,
+                                stringResource(if (state.showPassword) Res.string.hide_password else Res.string.show_password),
+                                size = 20, tint = TepetlColors.outline)
+                        }
+                    },
+                )
+            }
+        }
+        Spacer(Modifier.height(16.dp))
+        state.problem?.let { Problem(loginError(it)); Spacer(Modifier.height(8.dp)) }
+        if (state.busy) CircularProgressIndicator(Modifier.align(Alignment.CenterHorizontally))
+        Action(stringResource(Res.string.login), submit, enabled = !state.busy, login = true)
+        Spacer(Modifier.height(12.dp))
+        TextButton(onClick = { onIntent(LoginIntent.Help) }, modifier = Modifier.align(Alignment.CenterHorizontally)) {
+            Text(stringResource(Res.string.forgot), color = TepetlColors.onSurface,
+                style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.Medium,
+                textDecoration = TextDecoration.Underline)
+        }
+    }
+    if (state.showHelp) {
+        val close = { onIntent(LoginIntent.CloseHelp) }
+        AlertDialog(
+            onDismissRequest = close,
+            title = { Text(stringResource(Res.string.forgot)) },
+            text = { Text(stringResource(Res.string.help)) },
+            confirmButton = { TextButton(onClick = close) { Text(stringResource(Res.string.close)) } },
+        )
+    }
+}
+
+@Composable
+private fun loginError(problem: LoginProblem): String = when (problem) {
+    LoginProblem.MissingFields -> stringResource(Res.string.missing)
+    LoginProblem.InvalidCredentials -> stringResource(Res.string.invalid)
+    LoginProblem.Disabled -> stringResource(Res.string.disabled)
+    LoginProblem.ContributorOnly -> stringResource(Res.string.role)
+    LoginProblem.Offline -> stringResource(Res.string.offline_error)
+    LoginProblem.Unexpected -> stringResource(Res.string.unexpected)
+    is LoginProblem.RateLimited -> if (problem.minutes == null) stringResource(Res.string.rate)
+        else stringResource(Res.string.rate_minutes, problem.minutes)
+}
