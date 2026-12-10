@@ -205,7 +205,11 @@ class CollectorScreensTest {
         show(SubmissionState.QUEUED, "Registro guardado", "Se enviará automáticamente en cuanto haya conexión a Internet.")
         show(SubmissionState.UPLOADING, "Enviando registro…", "Estamos subiendo tus 3 tomas. Puedes seguir usando la app.")
         show(SubmissionState.SUBMITTED, "Registro enviado", "Tu grabación ya forma parte del corpus. ¡Gracias por tu aporte!")
-        show(SubmissionState.NEEDS_ATTENTION, "No se pudo enviar", "Ya registraste esta expresión en esta variante.", "DUPLICATE_EXPRESSION")
+        show(SubmissionState.NEEDS_ATTENTION, "Esta expresión ya está registrada",
+            "Ya registraste esta expresión en esta variante, así que no se enviará. Si es otra palabra, revisa cómo la escribiste o la variante y grábala de nuevo.",
+            "DUPLICATE_EXPRESSION")
+        compose.onAllNodesWithText("Duplicado").assertCountEquals(2)
+        compose.onNodeWithText("Enviar ahora").assertDoesNotExist()
         show(SubmissionState.NEEDS_ATTENTION, "No se pudo enviar", "El servidor rechazó este registro. Contacta al administrador.")
     }
 

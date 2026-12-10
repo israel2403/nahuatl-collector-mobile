@@ -34,10 +34,11 @@ internal fun submissionPresentation(state: SubmissionState, problem: String? = n
         Res.string.sent_title, Res.string.sent_hint, Res.string.submitted, Res.drawable.ms_check_circle_fill,
         TepetlColors.secondaryContainer, TepetlColors.primary,
     )
-    SubmissionState.NEEDS_ATTENTION -> SubmissionPresentation(
-        Res.string.send_failed_title,
-        if (problem == ErrorCode.DUPLICATE_EXPRESSION.name) Res.string.send_duplicate else Res.string.send_rejected,
-        Res.string.upload_failed, Res.drawable.ms_tips_and_updates,
+    SubmissionState.NEEDS_ATTENTION -> if (problem == ErrorCode.DUPLICATE_EXPRESSION.name) SubmissionPresentation(
+        Res.string.duplicate_title, Res.string.send_duplicate, Res.string.duplicate_chip, Res.drawable.ms_tips_and_updates,
+        TepetlColors.errorContainer, TepetlColors.onErrorContainer,
+    ) else SubmissionPresentation(
+        Res.string.send_failed_title, Res.string.send_rejected, Res.string.upload_failed, Res.drawable.ms_tips_and_updates,
         TepetlColors.errorContainer, TepetlColors.onErrorContainer,
     )
 }

@@ -170,7 +170,9 @@
     <string name="sent_title">Registro enviado</string>
     <string name="sent_hint">Tu grabación ya forma parte del corpus. ¡Gracias por tu aporte!</string>
     <string name="send_failed_title">No se pudo enviar</string>
-    <string name="send_duplicate">Ya registraste esta expresión en esta variante.</string>
+    <string name="send_duplicate">Ya registraste esta expresión en esta variante, así que no se enviará. Si es otra palabra, revisa cómo la escribiste o la variante y grábala de nuevo.</string>
+    <string name="duplicate_title">Esta expresión ya está registrada</string>
+    <string name="duplicate_chip">Duplicado</string>
     <string name="send_rejected">El servidor rechazó este registro. Contacta al administrador.</string>
     <string name="tab_home">Inicio</string>
     <string name="tab_records">Registros</string>

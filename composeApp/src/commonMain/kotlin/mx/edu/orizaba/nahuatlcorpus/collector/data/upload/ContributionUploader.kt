@@ -55,7 +55,16 @@ sealed interface UploadResult {
     data class Rejected(val code: ErrorCode?) : UploadResult
 }
 
-internal enum class AnnouncementResult { ANNOUNCED, RETRY, STOP }
+internal sealed interface AnnouncementResult {
+    data object Announced : AnnouncementResult
+    data object Retry : AnnouncementResult
+
+    /** Nothing to do now: a draft that cannot be announced, or no usable session. */
+    data object Stop : AnnouncementResult
+
+    /** The server refused the record for good (e.g. a duplicate); sending it would fail the same way. */
+    data class Refused(val code: ErrorCode?) : AnnouncementResult
+}
 
 /**
  * Sends one completed draft to recording-service. Every step is idempotent, so an attempt can be
@@ -69,14 +78,17 @@ class ContributionUploader(
 ) {
     /** Creates the RECEIVING record with metadata only. No WAV or submit request is sent. */
     internal suspend fun announce(draft: RecordingDraft, recordedAt: String): AnnouncementResult {
-        val kind = draft.kind ?: return AnnouncementResult.STOP
-        val id = ContributionId.parse(draft.contributionId).getOrNull() ?: return AnnouncementResult.STOP
+        val kind = draft.kind ?: return AnnouncementResult.Stop
+        val id = ContributionId.parse(draft.contributionId).getOrNull() ?: return AnnouncementResult.Stop
         return when (val result = create(draft, kind, id, recordedAt)) {
-            is Outcome.Success -> AnnouncementResult.ANNOUNCED
-            is Outcome.Failure -> when {
-                result.error.sameContent() == true -> AnnouncementResult.ANNOUNCED
-                result.error.asResult() == UploadResult.RetryLater -> AnnouncementResult.RETRY
-                else -> AnnouncementResult.STOP
+            is Outcome.Success -> AnnouncementResult.Announced
+            is Outcome.Failure -> {
+                if (result.error.sameContent() == true) return AnnouncementResult.Announced
+                when (val outcome = result.error.asResult()) {
+                    UploadResult.RetryLater -> AnnouncementResult.Retry
+                    is UploadResult.Rejected -> AnnouncementResult.Refused(outcome.code)
+                    else -> AnnouncementResult.Stop
+                }
             }
         }
     }

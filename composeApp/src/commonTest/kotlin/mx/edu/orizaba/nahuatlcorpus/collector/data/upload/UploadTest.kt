@@ -351,8 +351,7 @@ class UploadTest {
     }
 
     @Test
-    fun announceStopsOnPermanentRejectionsWithoutMarkingTheSavedRow() = runTest {
-        val queue = newAnnouncementQueue()
+    fun announceRefusalsMoveTheSavedRowToNeedsAttentionWithTheServerReason() = runTest {
         val refusals = listOf(
             FakeBackend.Refusal(400, "INVALID_VALUE"),
             FakeBackend.Refusal(422, "REQUIRED_FIELD"),
@@ -361,9 +360,15 @@ class UploadTest {
             FakeBackend.Refusal(403, "INSUFFICIENT_ROLE"),
         )
         for (refusal in refusals) {
+            val (queue, dao) = newAnnouncementQueue()
             backend.refusals[ANNOUNCE] = ArrayDeque(listOf(refusal))
-            queue.checkAnnouncement(ProcessResult.DONE)
+            backend.requests.clear()
+            queue.announce(contributionId) shouldBe ProcessResult.DONE
             backend.requests shouldContainExactly listOf(ANNOUNCE)
+            val row = requireNotNull(dao.find(contributionId))
+            row.state shouldBe "NEEDS_ATTENTION"
+            row.problem shouldBe refusal.code
+            row.announced shouldBe false
         }
     }
 

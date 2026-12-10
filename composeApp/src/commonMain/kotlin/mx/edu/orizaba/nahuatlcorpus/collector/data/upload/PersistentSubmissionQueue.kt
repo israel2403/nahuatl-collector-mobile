@@ -106,13 +106,22 @@ class PersistentSubmissionQueue(
             return ProcessResult.DONE
         }
         val draft = DraftCodec.decode(row.snapshot, row.schemaVersion) ?: return ProcessResult.DONE
-        return when (uploaderFor(row.accountId).announce(draft, Instant.fromEpochMilliseconds(row.createdAt).toString())) {
-            AnnouncementResult.ANNOUNCED -> {
+        return when (val result = uploaderFor(row.accountId).announce(draft, Instant.fromEpochMilliseconds(row.createdAt).toString())) {
+            AnnouncementResult.Announced -> {
                 dao.markAnnounced(contributionId)
                 ProcessResult.DONE
             }
-            AnnouncementResult.RETRY -> ProcessResult.RETRY
-            AnnouncementResult.STOP -> ProcessResult.DONE
+            AnnouncementResult.Retry -> ProcessResult.RETRY
+            AnnouncementResult.Stop -> ProcessResult.DONE
+            is AnnouncementResult.Refused -> {
+                // Tell the contributor now, not when they try to send it; skip if they already queued it.
+                lock.withLock {
+                    if (dao.find(contributionId)?.state == SubmissionState.SAVED.name) {
+                        dao.update(contributionId, SubmissionState.NEEDS_ATTENTION.name, null, result.code?.name ?: "UNKNOWN")
+                    }
+                }
+                ProcessResult.DONE
+            }
         }
     }
 
