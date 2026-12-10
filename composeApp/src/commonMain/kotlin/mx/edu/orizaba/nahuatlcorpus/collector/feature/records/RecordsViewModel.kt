@@ -11,6 +11,7 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.Job
 import mx.edu.orizaba.nahuatlcorpus.collector.data.upload.RecordAudio
 import mx.edu.orizaba.nahuatlcorpus.collector.data.upload.Submission
 import mx.edu.orizaba.nahuatlcorpus.collector.data.upload.SubmissionFilter
@@ -63,6 +64,7 @@ internal sealed interface RecordsIntent {
     data class Play(val item: Submission) : RecordsIntent
     data object DismissAudioMessage : RecordsIntent
     data object Record : RecordsIntent
+    data class Open(val contributionId: String) : RecordsIntent
 }
 
 private data class Playback(val loading: String? = null, val selected: String? = null, val unavailable: Boolean = false)
@@ -82,6 +84,7 @@ internal class RecordsViewModel(
 
     private data class Sending(val busy: Boolean = false, val failed: Boolean = false)
     private val playback = MutableStateFlow(Playback())
+    private var playbackJob: Job? = null
 
     private val listed = combine(queue.submissions(accountId), filter, query) { all, selected, text ->
         Listing(all, selected, text, all.filter { selected.matches(it) && it.matchesSearch(text) }.newestFirst())
@@ -109,7 +112,7 @@ internal class RecordsViewModel(
             is RecordsIntent.Send -> syncNow(intent.id)
             is RecordsIntent.Play -> toggle(intent.item)
             RecordsIntent.DismissAudioMessage -> playback.update { it.copy(unavailable = false) }
-            RecordsIntent.Record -> Unit // handled by the navigation shell
+            RecordsIntent.Record, is RecordsIntent.Open -> Unit // handled by the navigation shell
         }
     }
 
@@ -139,8 +142,8 @@ internal class RecordsViewModel(
         }
         player.stop()
         playback.value = Playback(loading = id)
-        viewModelScope.launch {
-            val path = audio.firstTake(accountId, item)
+        playbackJob = viewModelScope.launch {
+            val path = audio.take(accountId, item, 1)
             if (path == null) {
                 playback.value = Playback(unavailable = true)
                 return@launch
@@ -150,9 +153,14 @@ internal class RecordsViewModel(
         }
     }
 
-    override fun onCleared() {
-        if (playback.value.selected != null) player.stop()
+    fun stopPlayback() {
+        val ownsPlayback = playbackJob?.isActive == true || playback.value.selected != null
+        playbackJob?.cancel()
+        if (ownsPlayback) player.stop()
+        playback.value = Playback()
     }
+
+    override fun onCleared() = stopPlayback()
 
     private data class Listing(val all: List<Submission>, val filter: RecordsFilter, val query: String, val shown: List<Submission>)
 

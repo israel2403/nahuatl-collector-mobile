@@ -74,6 +74,28 @@ class BottomNavigationTest {
     }
 
     @Test
+    fun recordDetailsShowThreeTakesAndOpenSyncWithOnlyThatRecordSelected() {
+        val target = Submission("wanted", "Tletl", SubmissionState.SAVED, createdAt = 2)
+        val other = Submission("other", "Atl", SubmissionState.SAVED, createdAt = 1)
+        mount(submissions = listOf(target, other))
+        tab("Registros").performClick()
+        compose.onNode(hasScrollToNodeAction()).performScrollToNode(hasText("Tletl"))
+        val play = compose.onNodeWithContentDescription("Escuchar «Tletl»")
+        play.performClick()
+        compose.onNodeWithText("Detalle de Registro").assertDoesNotExist()
+        compose.onNodeWithText("Tletl").performClick()
+        compose.onNodeWithText("Detalle de Registro").assertIsDisplayed()
+        for (number in 1..3) {
+            compose.onNodeWithText("Toma $number").assertExists()
+        }
+        compose.onNodeWithText("Enviar desde Sincronizar").performScrollTo().performClick()
+        tab("Sincronizar").assertIsSelected()
+        compose.onNode(hasText("Tletl") and isToggleable()).assertIsOn()
+        compose.onNode(hasText("Atl") and isToggleable()).assertIsOff()
+        compose.onNodeWithText("Enviar 1 registro").performScrollTo().assertIsEnabled()
+    }
+
+    @Test
     fun syncCopyFollowsTheCurrentAccountsAutoSendSetting() {
         mount(submissions = listOf(Submission("pending", "atl", SubmissionState.QUEUED)))
         compose.onNode(hasScrollToNodeAction()).performScrollToNode(hasText("Por enviar"))
@@ -213,7 +235,7 @@ class BottomNavigationTest {
             override suspend fun enqueue(accountId: String, draft: RecordingDraft) = Unit
             override suspend fun send(accountId: String, ids: Collection<String>) = Unit
             override suspend fun sendAll(accountId: String) = Unit
-            override suspend fun retryNow(accountId: String) = Unit
+            override suspend fun retryNow(accountId: String, ids: Set<String>?) = Unit
         }
         val platform = module {
             single<DraftStore> { store }
@@ -240,7 +262,7 @@ class BottomNavigationTest {
             single<DraftAudioPaths> { DraftAudioPaths { _, _, _ -> "take.wav" } }
             single<MicrophonePermission> { MicrophonePermission { true } }
             single<SubmissionQueue> { queue }
-            single<RecordAudio> { RecordAudio { _, _ -> null } }
+            single<RecordAudio> { RecordAudio { _, _, _ -> null } }
             single<AutoSendSettings> { MemoryAutoSendSettings() }
             single { AppVersion("0.1.0") }
         }

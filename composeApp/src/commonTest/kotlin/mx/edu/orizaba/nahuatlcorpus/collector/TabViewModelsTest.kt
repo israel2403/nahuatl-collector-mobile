@@ -6,6 +6,8 @@ import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
+import app.cash.turbine.test
+import mx.edu.orizaba.nahuatlcorpus.collector.core.demo.DemoCatalogRepository
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.resetMain
@@ -78,7 +80,7 @@ class TabViewModelsTest {
     @Test
     fun recordsFilterAndSortByCreationTime() = withMain { store ->
         val queue = FakeQueue()
-        val model = RecordsViewModel(session.accountId, queue, FakePlayer(), RecordAudio { _, it -> it.takeFiles.firstOrNull() }).stored(store)
+        val model = RecordsViewModel(session.accountId, queue, FakePlayer(), RecordAudio { _, item, number -> item.takeFiles.getOrNull(number - 1) }).stored(store)
         queue.items.value = listOf(
             item("2", SubmissionState.QUEUED), item("1", SubmissionState.SUBMITTED),
             item("3", SubmissionState.UPLOADING), item("4", SubmissionState.NEEDS_ATTENTION),
@@ -172,7 +174,7 @@ class TabViewModelsTest {
     @Test
     fun recordsSearchByTextTranslationOrCodeAndFilterByKind() = withMain { store ->
         val queue = FakeQueue()
-        val model = RecordsViewModel(session.accountId, queue, FakePlayer(), RecordAudio { _, _ -> null }).stored(store)
+        val model = RecordsViewModel(session.accountId, queue, FakePlayer(), RecordAudio { _, _, _ -> null }).stored(store)
         queue.items.value = listOf(
             record("1", "Tepētl", "Montaña", "REG-000016", ContributionKind.WORD),
             record("2", "Kuali tonali", "Buenos días", "REG-000013", ContributionKind.PHRASE),
@@ -201,7 +203,7 @@ class TabViewModelsTest {
     fun sendAllRunsOnceAndPlaybackTogglesTheTappedRecord() = withMain { store ->
         val queue = FakeQueue()
         val player = FakePlayer()
-        val model = RecordsViewModel(session.accountId, queue, player, RecordAudio { _, it -> "/audio/${it.contributionId}.wav" }).stored(store)
+        val model = RecordsViewModel(session.accountId, queue, player, RecordAudio { _, item, _ -> "/audio/${item.contributionId}.wav" }).stored(store)
         val item = record("1", "Atl", "Agua", null, ContributionKind.WORD, SubmissionState.SAVED)
         queue.items.value = listOf(item)
         runCurrent()
@@ -224,7 +226,7 @@ class TabViewModelsTest {
     fun playbackReportsAudioThatCannotBeLoaded() = withMain { store ->
         val queue = FakeQueue()
         val player = FakePlayer()
-        val model = RecordsViewModel(session.accountId, queue, player, RecordAudio { _, _ -> null }).stored(store)
+        val model = RecordsViewModel(session.accountId, queue, player, RecordAudio { _, _, _ -> null }).stored(store)
         model.onIntent(RecordsIntent.Play(record("1", "Atl", "Agua", "REG-000001", ContributionKind.WORD))); runCurrent()
         assertTrue(model.state.value.audioUnavailable)
         assertTrue(player.played.isEmpty())
@@ -254,6 +256,88 @@ class TabViewModelsTest {
 
     private fun item(id: String, state: SubmissionState, problem: String? = null) =
         Submission(id, id, state, problem = problem, createdAt = id.toLong())
+
+    @Test
+    fun detailUsesOnlyTheRequestedRecordAndPlaysItsAvailableTakes() = withMain { store ->
+        val queue = FakeQueue()
+        val player = FakePlayer()
+        val target = item("1", SubmissionState.SAVED)
+        var missingSecond = true
+        val model = RecordDetailViewModel(session.accountId, target.contributionId, queue, player,
+            RecordAudio { accountId, record, number ->
+                assertEquals(session.accountId, accountId)
+                assertEquals("1", record.contributionId)
+                if (number == 2 && missingSecond) null else "take-$number.wav"
+            }, DemoCatalogRepository(emptyList(), emptyList())).stored(store)
+        queue.items.value = listOf(item("2", SubmissionState.SAVED), target)
+        runCurrent()
+        assertEquals(target, model.state.value.record)
+        assertEquals(mapOf(1 to true, 2 to false, 3 to true), model.state.value.audio)
+
+        model.onIntent(RecordDetailIntent.Play(2))
+        model.onIntent(RecordDetailIntent.Play(1))
+        runCurrent()
+        assertEquals(1, model.state.value.playing)
+        model.onIntent(RecordDetailIntent.Play(3))
+        runCurrent()
+        assertEquals(3, model.state.value.playing)
+        assertEquals(listOf("take-1.wav", "take-3.wav"), player.played)
+        model.onIntent(RecordDetailIntent.Play(3))
+        runCurrent()
+        assertNull(model.state.value.playing)
+        assertNull(player.positionMs.value)
+
+        missingSecond = false
+        queue.items.value = listOf(target.copy(state = SubmissionState.SUBMITTED))
+        runCurrent()
+        model.onIntent(RecordDetailIntent.Play(2))
+        runCurrent()
+        assertEquals(2, model.state.value.playing)
+        assertEquals("take-2.wav", player.played.last())
+        model.stopPlayback()
+        assertNull(player.positionMs.value)
+    }
+
+    @Test
+    fun detailOffersSyncOnlyForSendableRecordsAndHandlesAudioFailure() = withMain { store ->
+        val queue = FakeQueue()
+        val model = RecordDetailViewModel(session.accountId, "1", queue, FakePlayer(),
+            RecordAudio { _, _, _ -> throw kotlinx.io.IOException("offline") },
+            DemoCatalogRepository(emptyList(), emptyList())).stored(store)
+        model.effects.test {
+            queue.items.value = listOf(item("1", SubmissionState.SAVED))
+            runCurrent()
+            model.onIntent(RecordDetailIntent.Send)
+            assertEquals(OpenRecordSync("1", retry = false), awaitItem())
+            for (state in listOf(SubmissionState.QUEUED, SubmissionState.UPLOADING, SubmissionState.SUBMITTED)) {
+                queue.items.value = listOf(item("1", state))
+                runCurrent()
+                assertFalse(model.state.value.canSend)
+                assertEquals(mapOf(1 to false, 2 to false, 3 to false), model.state.value.audio)
+                model.onIntent(RecordDetailIntent.Send)
+                expectNoEvents()
+            }
+            queue.items.value = listOf(item("1", SubmissionState.NEEDS_ATTENTION, "SERVICE_UNAVAILABLE"))
+            runCurrent()
+            model.onIntent(RecordDetailIntent.Send)
+            assertEquals(OpenRecordSync("1", retry = true), awaitItem())
+        }
+    }
+
+    @Test
+    fun syncPreselectOnlyIncludesRequestedSavedRecords() = withMain { store ->
+        val queue = FakeQueue()
+        queue.gate.complete(Unit)
+        val sync = SyncViewModel(session.accountId, queue).stored(store)
+        queue.items.value = listOf(item("1", SubmissionState.SAVED), item("2", SubmissionState.SAVED),
+            item("3", SubmissionState.QUEUED))
+        sync.onIntent(SyncIntent.Preselect(setOf("2", "3", "missing")))
+        runCurrent()
+        assertEquals(setOf("2"), sync.state.value.selectedIds)
+        sync.onIntent(SyncIntent.Send)
+        runCurrent()
+        assertEquals(listOf<Pair<String, Set<String>?>>(session.accountId to setOf("2")), queue.sent)
+    }
 
     @Test
     fun syncSelectsAllSavedAndCanSendASubset() = withMain { store ->
@@ -314,7 +398,7 @@ class TabViewModelsTest {
             sent += accountId to null
             gate.await()
         }
-        override suspend fun retryNow(accountId: String) {
+        override suspend fun retryNow(accountId: String, ids: Set<String>?) {
             retryCalls += accountId
             gate.await()
         }

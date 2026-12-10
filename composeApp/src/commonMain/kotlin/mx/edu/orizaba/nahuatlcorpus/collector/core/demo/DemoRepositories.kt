@@ -81,15 +81,18 @@ internal class DemoSubmissionQueue(
     private val retries = MutableStateFlow<List<String>>(emptyList())
     val retryCalls = retries.asStateFlow()
 
-    override suspend fun retryNow(accountId: String) {
+    override suspend fun retryNow(accountId: String, ids: Set<String>?) {
         retries.update { it + accountId }
     }
 
     override suspend fun enqueue(accountId: String, draft: RecordingDraft) = mutex.withLock {
         if (records.value[accountId].orEmpty().any { it.contributionId == draft.contributionId }) return@withLock
         files.archive(accountId, draft)
+        val takes = draft.confirmedTakes.sortedBy { it.number }
         val item = Submission(draft.contributionId, draft.metadata.nahuatlText, if (settings.enabled(accountId)) SubmissionState.QUEUED else SubmissionState.SAVED,
-            createdAt = Clock.System.now().toEpochMilliseconds(), kind = draft.kind)
+            createdAt = Clock.System.now().toEpochMilliseconds(), kind = draft.kind,
+            spanishText = draft.metadata.spanishText.takeIf(String::isNotBlank), metadata = draft.metadata,
+            takeCount = takes.size, takeFiles = takes.map { it.filePath }, takes = takes)
         records.update { it + (accountId to (it[accountId].orEmpty() + item)) }
         if (item.state == SubmissionState.QUEUED) upload(accountId, item.contributionId)
     }

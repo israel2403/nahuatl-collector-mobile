@@ -252,4 +252,16 @@
     <string name="use_clipped_take">Usar de todos modos</string>
     <string name="clipped_badge">Saturada</string>
     <string name="recording_too_loud">Muy fuerte: aleja el teléfono</string>
+    <string name="record_detail">Detalle de Registro</string>
+    <string name="record_detail_missing">No se encontró el registro.</string>
+    <string name="record_detail_takes">Tomas de audio</string>
+    <string name="record_detail_linguistic">Información lingüística</string>
+    <string name="record_detail_send">Enviar desde Sincronizar</string>
+    <string name="record_detail_no_audio">Audio no disponible</string>
+    <string name="record_detail_no_translation">Sin traducción</string>
+    <string name="record_detail_unspecified">Sin especificar</string>
+    <string name="record_detail_complete">Completa</string>
+    <string name="record_detail_partial">Parcial</string>
+    <string name="record_detail_pending">Pendiente</string>
+    <string name="record_detail_notes">Observaciones contextuales</string>
 </resources>

@@ -116,17 +116,19 @@ class PersistentSubmissionQueue(
         }
     }
 
-    override suspend fun retryNow(accountId: String) {
+    override suspend fun retryNow(accountId: String, ids: Set<String>?) {
         if (signedInAccount() != accountId) return
-        val ids = lock.withLock {
-            dao.observe(accountId).first().filter { it.toSubmission().canRetry }.map { row ->
+        val eligible = lock.withLock {
+            dao.observe(accountId).first().filter { row ->
+                (ids == null || row.contributionId in ids) && row.toSubmission().canRetry
+            }.map { row ->
                 if (state(row.state) == SubmissionState.NEEDS_ATTENTION) {
                     dao.update(row.contributionId, SubmissionState.QUEUED.name, row.publicCode, null)
                 }
                 row.contributionId
             }
         }
-        for (id in ids) scheduler.scheduleNow(id)
+        for (id in eligible) scheduler.scheduleNow(id)
     }
 
     private fun SubmissionEntity.toSubmission(): Submission {
@@ -134,7 +136,7 @@ class PersistentSubmissionQueue(
         val takes = draft?.confirmedTakes.orEmpty().sortedBy { it.number }
         return Submission(contributionId, nahuatlText, state(state), publicCode, problem, createdAt,
             kind = draft?.kind, spanishText = draft?.metadata?.spanishText?.takeIf { it.isNotBlank() },
-            takeCount = takes.size, takeFiles = takes.map { it.filePath })
+            takeCount = takes.size, takeFiles = takes.map { it.filePath }, metadata = draft?.metadata, takes = takes)
     }
 
     /** Schedules every unfinished contribution of [accountId]; called when its owner signs in or opens the app. */

@@ -1,6 +1,8 @@
 package mx.edu.orizaba.nahuatlcorpus.collector.feature.records
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.ui.semantics.Role
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyListState
@@ -66,7 +68,8 @@ internal fun RecordsScreen(state: RecordsState, scroll: LazyListState, onIntent:
             }
         }
         items(state.items, key = { it.contributionId }) { item ->
-            RecordCard(item, { onIntent(RecordsIntent.Send(item.contributionId)) }, loading = state.loading == item.contributionId, playing = state.playing == item.contributionId) {
+            RecordCard(item, { onIntent(RecordsIntent.Send(item.contributionId)) },
+                { onIntent(RecordsIntent.Open(item.contributionId)) }, loading = state.loading == item.contributionId, playing = state.playing == item.contributionId) {
                 onIntent(RecordsIntent.Play(item))
             }
         }
@@ -119,9 +122,10 @@ private fun FilterChips(state: RecordsState, onIntent: (RecordsIntent) -> Unit) 
 }
 
 @Composable
-private fun RecordCard(item: Submission, onSend: () -> Unit, loading: Boolean, playing: Boolean, onPlay: () -> Unit) {
+private fun RecordCard(item: Submission, onSend: () -> Unit, onOpen: () -> Unit, loading: Boolean, playing: Boolean, onPlay: () -> Unit) {
     val status = submissionPresentation(item.state, item.problem)
-    Panel(elevation = 1.dp, spacing = 0.dp, padding = 12.dp) {
+    Panel(elevation = 1.dp, spacing = 0.dp, padding = 12.dp,
+        modifier = Modifier.clickable(role = Role.Button, onClick = onOpen)) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             val description = stringResource(if (playing) Res.string.records_stop else Res.string.records_play, item.nahuatlText)
             FilledIconButton(

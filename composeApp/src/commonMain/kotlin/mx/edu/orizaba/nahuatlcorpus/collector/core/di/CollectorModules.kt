@@ -22,6 +22,7 @@ import mx.edu.orizaba.nahuatlcorpus.collector.data.upload.MemoryAutoSendSettings
 import mx.edu.orizaba.nahuatlcorpus.collector.feature.home.HomeViewModel
 import mx.edu.orizaba.nahuatlcorpus.collector.data.upload.RecordAudio
 import mx.edu.orizaba.nahuatlcorpus.collector.feature.records.RecordsViewModel
+import mx.edu.orizaba.nahuatlcorpus.collector.feature.records.RecordDetailViewModel
 import mx.edu.orizaba.nahuatlcorpus.collector.feature.sync.SyncViewModel
 import mx.edu.orizaba.nahuatlcorpus.collector.feature.profile.ProfileViewModel
 import mx.edu.orizaba.nahuatlcorpus.collector.feature.profile.AppVersion
@@ -44,6 +45,7 @@ internal val appModule = module {
     viewModel { LoginViewModel(get()) }
     viewModel { (session: Session) -> HomeViewModel(session, get()) }
     viewModel { (accountId: String) -> RecordsViewModel(accountId, get(), get(), get(), get()) }
+    viewModel { (accountId: String, id: String) -> RecordDetailViewModel(accountId, id, get(), get(), get(), get()) }
     viewModel { (accountId: String) -> SyncViewModel(accountId, get(), get()) }
     viewModel { (session: Session) -> ProfileViewModel(session, get(), get(), get(), get()) }
     viewModel { (session: Session) ->
@@ -61,5 +63,5 @@ internal fun demoModule(name: String, categories: List<CatalogItem>, variants: L
     single<AudioPlayer> { DemoAudioPlayer(get(), get(), get()) }
     single<AutoSendSettings> { MemoryAutoSendSettings() }
     single<SubmissionQueue> { DemoSubmissionQueue(get(), get(), get()) }
-    single<RecordAudio> { RecordAudio { _, it -> it.takeFiles.firstOrNull() } }
+    single<RecordAudio> { RecordAudio { _, item, number -> item.takeFiles.getOrNull(number - 1) } }
 }

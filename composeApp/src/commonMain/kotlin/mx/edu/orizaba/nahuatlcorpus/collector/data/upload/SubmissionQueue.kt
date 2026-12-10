@@ -4,6 +4,8 @@ import kotlinx.coroutines.flow.Flow
 import mx.edu.orizaba.nahuatlcorpus.shared.domain.ContributionKind
 import mx.edu.orizaba.nahuatlcorpus.shared.jsonapi.ErrorCode
 import mx.edu.orizaba.nahuatlcorpus.collector.feature.record.domain.RecordingDraft
+import mx.edu.orizaba.nahuatlcorpus.collector.feature.record.domain.DraftMetadata
+import mx.edu.orizaba.nahuatlcorpus.collector.feature.record.domain.DraftTake
 
 /** Upload state of a saved contribution. */
 enum class SubmissionState { SAVED, QUEUED, UPLOADING, SUBMITTED, NEEDS_ATTENTION }
@@ -22,6 +24,8 @@ data class Submission(
     val takeCount: Int = 0,
     /** Audio kept on the phone until the server has it, in take order; empty once sent. */
     val takeFiles: List<String> = emptyList(),
+    val metadata: DraftMetadata? = null,
+    val takes: List<DraftTake> = emptyList(),
 )
 
 /**
@@ -34,7 +38,7 @@ interface SubmissionQueue {
 
     fun submissions(accountId: String): Flow<List<Submission>>
 
-    suspend fun retryNow(accountId: String)
+    suspend fun retryNow(accountId: String, ids: Set<String>? = null)
     suspend fun send(accountId: String, ids: Collection<String>)
     suspend fun sendAll(accountId: String)
 }

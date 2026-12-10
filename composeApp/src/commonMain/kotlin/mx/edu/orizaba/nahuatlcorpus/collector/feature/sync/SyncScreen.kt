@@ -11,17 +11,43 @@ import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import mx.edu.orizaba.nahuatlcorpus.collector.core.components.*
 import mx.edu.orizaba.nahuatlcorpus.collector.generated.resources.*
 import org.jetbrains.compose.resources.pluralStringResource
 import org.jetbrains.compose.resources.stringResource
 
 @Composable
-internal fun SyncScreen(state: SyncState, scroll: LazyListState, onIntent: (SyncIntent) -> Unit) {
+internal fun SyncScreen(
+    state: SyncState,
+    scroll: LazyListState,
+    onIntent: (SyncIntent) -> Unit,
+    focusId: String? = null,
+    onFocused: () -> Unit = {},
+) {
+    val focusedRetry = state.focusedRetry
+    val savedIndex = state.saved.indexOfFirst { it.contributionId == focusId }
+    LaunchedEffect(focusId, focusedRetry?.contributionId, savedIndex) {
+        if (focusId != null) {
+            when {
+                focusedRetry?.contributionId == focusId -> scroll.scrollToItem(3)
+                savedIndex >= 0 -> scroll.scrollToItem(4 + savedIndex + if (focusedRetry != null) 1 else 0)
+                else -> return@LaunchedEffect
+            }
+            onFocused()
+        }
+    }
     TabPage(scroll) {
         item { TabHeading(stringResource(Res.string.tab_sync)) }
         item { Text(stringResource(if (state.autoSend) Res.string.sync_info else Res.string.sync_info_manual)) }
         item { SubmissionCounts(state.summary) }
+        if (focusedRetry != null) item(key = focusedRetry.contributionId) {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                SubmissionRow(focusedRetry)
+                Action(pluralStringResource(Res.plurals.send_count, 1, 1), { onIntent(SyncIntent.SendFocusedRetry) },
+                    enabled = !state.requesting, symbol = Res.drawable.nav_sync)
+            }
+        }
         if (state.saved.isNotEmpty()) {
             item { TabHeading(stringResource(Res.string.saved_count_label)) }
             items(state.saved, key = { it.contributionId }) { item ->
@@ -46,6 +72,6 @@ internal fun SyncScreen(state: SyncState, scroll: LazyListState, onIntent: (Sync
             Action(stringResource(Res.string.sync_now), { onIntent(SyncIntent.Retry) },
                 enabled = state.canRetry, symbol = Res.drawable.nav_sync)
         }
-        items(state.unsent, key = { it.contributionId }) { SubmissionRow(it) }
+        items(state.unsent.filterNot { it.contributionId == focusedRetry?.contributionId }, key = { it.contributionId }) { SubmissionRow(it) }
     }
 }

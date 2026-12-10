@@ -348,7 +348,7 @@ class RecordViewModelTest {
             override fun submissions(accountId: String) = uploads
             override suspend fun send(accountId: String, ids: Collection<String>) = Unit
             override suspend fun sendAll(accountId: String) = Unit
-            override suspend fun retryNow(accountId: String) = Unit
+            override suspend fun retryNow(accountId: String, ids: Set<String>?) = Unit
         }
 
         fun restart() {
