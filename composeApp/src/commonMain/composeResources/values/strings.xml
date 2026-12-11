@@ -11,7 +11,7 @@
     <string name="missing">Ingresa tu correo electrónico y contraseña.</string>
     <string name="invalid">El correo electrónico o la contraseña no son correctos.</string>
     <string name="disabled">Tu cuenta está deshabilitada. Contacta al equipo del corpus.</string>
-    <string name="role">Solo los colaboradores pueden usar esta aplicación.</string>
+    <string name="role">Solo los colaboradores y especialistas pueden usar esta aplicación.</string>
     <string name="offline_error">No hay conexión. Intenta de nuevo cuando tengas internet.</string>
     <string name="rate">Demasiados intentos. Intenta de nuevo más tarde.</string>
     <string name="rate_minutes">Demasiados intentos. Intenta de nuevo en %1$d min.</string>
@@ -266,4 +266,44 @@
     <string name="record_detail_partial">Parcial</string>
     <string name="record_detail_pending">Pendiente</string>
     <string name="record_detail_notes">Observaciones contextuales</string>
+    <string name="specialist_role">Especialista</string>
+    <string name="specialist_logout_hint">Puedes volver a iniciar sesión en este teléfono.</string>
+    <string name="specialist_contributors">Colaboradores</string>
+    <string name="specialist_pending">Pendientes</string>
+    <string name="specialist_validated">Validados</string>
+    <string name="specialist_coming_soon">Próximamente</string>
+    <string name="specialist_search">Buscar por nombre</string>
+    <string name="specialist_empty">Todavía no hay colaboradores con registros</string>
+    <string name="specialist_unnamed">Colaborador sin nombre</string>
+    <string name="specialist_totals">%1$d enviados · %2$d sin enviar · %3$d validados</string>
+    <string name="specialist_records_of">Registros de %1$s</string>
+    <string name="specialist_all_categories">Todas</string>
+    <string name="specialist_no_translation">Sin traducción</string>
+    <string name="specialist_correct_takes">%1$d de %2$d tomas correctas</string>
+    <string name="specialist_record_meta">%1$s · %2$s</string>
+    <string name="specialist_not_sent">No enviado</string>
+    <string name="specialist_pending_review">Pendiente de validación</string>
+    <string name="specialist_in_review">En revisión</string>
+    <string name="specialist_complete">Completo</string>
+    <string name="specialist_partial">Parcial</string>
+    <string name="specialist_incorrect">Incorrecto</string>
+    <string name="specialist_correction">Corrección solicitada</string>
+    <string name="specialist_unknown_result">Estado desconocido</string>
+    <string name="specialist_unsent_hint">Aún no se ha enviado. Podrás validarlo cuando el colaborador lo sincronice.</string>
+    <string name="specialist_minutes_ago">Hace %1$d min</string>
+    <plurals name="specialist_hours_ago">
+        <item quantity="one">Hace %1$d hora</item>
+        <item quantity="other">Hace %1$d horas</item>
+    </plurals>
+    <plurals name="specialist_days_ago">
+        <item quantity="one">Hace %1$d día</item>
+        <item quantity="other">Hace %1$d días</item>
+    </plurals>
+    <string name="specialist_just_now">Hace un momento</string>
+    <string name="specialist_review_title">Revisión lingüística</string>
+    <string name="specialist_load_error">No se pudieron cargar los datos.</string>
+    <string name="specialist_already_reviewed">Ya se dictaminó esta toma.</string>
+    <string name="specialist_version_conflict">El registro cambió. Actualízalo e inténtalo de nuevo.</string>
+    <string name="specialist_correction_unavailable">Solo se puede solicitar una corrección para una toma incorrecta.</string>
+    <string name="specialist_self_review">No puedes validar tus propios registros.</string>
 </resources>

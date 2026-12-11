@@ -4,7 +4,6 @@ import io.ktor.http.HttpMethod
 import kotlin.time.Instant
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.NonCancellable
-import mx.edu.orizaba.nahuatlcorpus.shared.domain.Role
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -50,7 +49,8 @@ class RemoteAuthRepository(
     private val stored = MutableStateFlow((store.load() ?: StoredAccounts.empty).withoutExpired())
     private val current = MutableStateFlow(stored.value.currentSession())
     private var loginGeneration = 0L
-    private val starts = MutableStateFlow(stored.value.sessions.keys.associateWith { loginGeneration })
+    private val starts = MutableStateFlow(stored.value.sessions.filterValues { it.roles.accountProfile() == AccountProfile.CONTRIBUTOR }
+        .keys.associateWith { loginGeneration })
     internal val sessionStarts = starts.asStateFlow()
     private val savedAccounts = MutableStateFlow(stored.value.profiles())
     override val session: StateFlow<Session?> = current.asStateFlow()
@@ -59,10 +59,19 @@ class RemoteAuthRepository(
 
     fun hasSession(accountId: String): Boolean = stored.value.sessions[accountId]?.let { it.refreshExpiresAtMs > now().toEpochMilliseconds() } == true
 
-    fun tokensFor(accountId: String): AccessTokens = object : AccessTokens {
+    internal fun canUpload(accountId: String): Boolean = hasSession(accountId) &&
+        stored.value.sessions[accountId]?.roles?.accountProfile() == AccountProfile.CONTRIBUTOR
+
+    internal fun contributorTokensFor(accountId: String): AccessTokens = tokensFor(accountId, AccountProfile.CONTRIBUTOR)
+
+    internal fun specialistTokensFor(accountId: String): AccessTokens = tokensFor(accountId, AccountProfile.SPECIALIST)
+
+    fun tokensFor(accountId: String): AccessTokens = tokensFor(accountId, null)
+
+    private fun tokensFor(accountId: String, profile: AccountProfile?): AccessTokens = object : AccessTokens {
         override val accountId: String = accountId
-        override suspend fun current() = access(accountId, rejected = null)
-        override suspend fun renew(rejected: String) = access(accountId, rejected)
+        override suspend fun current() = access(accountId, rejected = null, profile)
+        override suspend fun renew(rejected: String) = access(accountId, rejected, profile)
     }
 
     override suspend fun switchAccount(accountId: String): Boolean = lock.withLock {
@@ -82,7 +91,7 @@ class RemoteAuthRepository(
             is Outcome.Failure -> return response
         }
         val signedIn = parse(document) ?: return Outcome.Failure(ApiFailure.Unexpected(201, null))
-        if (Role.CONTRIBUTOR !in signedIn.roles) {
+        if (signedIn.roles.accountProfile() == null) {
             revoke(signedIn)
             return Outcome.Failure(ApiFailure.Forbidden(ErrorCode.INSUFFICIENT_ROLE))
         }
@@ -90,7 +99,7 @@ class RemoteAuthRepository(
             lock.withLock {
                 val accounts = stored.value
                 persist(StoredAccounts(signedIn.accountId, accounts.sessions + (signedIn.accountId to signedIn)))
-                starts.value = starts.value + (signedIn.accountId to ++loginGeneration)
+                updateUploadStart(signedIn)
             }
         }
         return Outcome.Success(signedIn.toSession())
@@ -117,7 +126,7 @@ class RemoteAuthRepository(
 
     private suspend fun mutexFor(id: String) = lock.withLock { accountLocks.getOrPut(id) { Mutex() } }
 
-    private suspend fun access(id: String, rejected: String?): Outcome<String, ApiFailure> =
+    private suspend fun access(id: String, rejected: String?, profile: AccountProfile?): Outcome<String, ApiFailure> =
         mutexFor(id).withLock {
             val session = stored.value.sessions[id] ?: return@withLock Outcome.Failure(ApiFailure.Unauthenticated)
             val nowMs = now().toEpochMilliseconds()
@@ -126,14 +135,15 @@ class RemoteAuthRepository(
                     lock.withLock { forget(id) }
                     Outcome.Failure(ApiFailure.Unauthenticated)
                 }
+                profile != null && profile != session.roles.accountProfile() -> Outcome.Failure(ApiFailure.Unauthenticated)
                 rejected != null && session.accessToken != rejected -> Outcome.Success(session.accessToken)
                 rejected == null && session.accessExpiresAtMs - nowMs > EARLY_REFRESH_MS -> Outcome.Success(session.accessToken)
-                else -> refresh(session)
+                else -> refresh(session, profile)
             }
         }
 
     /** Must hold the account mutex through the network call and update. */
-    private suspend fun refresh(session: StoredSession): Outcome<String, ApiFailure> {
+    private suspend fun refresh(session: StoredSession, profile: AccountProfile?): Outcome<String, ApiFailure> {
         val body = document { put("refreshToken", session.refreshToken) }
         val id = session.accountId
         val response = http.send(ApiRequest(HttpMethod.Post, "/api/v1/sessions/refresh", jsonApiBody(body)))
@@ -142,15 +152,18 @@ class RemoteAuthRepository(
                 is Outcome.Success -> {
                     val renewed = parse(response.value.document)
                         ?: return@withContext Outcome.Failure(ApiFailure.Unexpected(response.value.status, null))
-                    if (renewed.accountId != id || Role.CONTRIBUTOR !in renewed.roles) {
+                    if (renewed.accountId != id || renewed.roles.accountProfile() == null) {
                         lock.withLock { forget(id) }
                         Outcome.Failure(ApiFailure.Unauthenticated)
                     } else {
                         lock.withLock {
                             val accounts = stored.value
                             persist(accounts.copy(sessions = accounts.sessions + (id to renewed)))
+                            if (renewed.roles.accountProfile() != session.roles.accountProfile()) updateUploadStart(renewed)
                         }
-                        Outcome.Success(renewed.accessToken)
+                        if (profile != null && profile != renewed.roles.accountProfile()) {
+                            Outcome.Failure(ApiFailure.Unauthenticated)
+                        } else Outcome.Success(renewed.accessToken)
                     }
                 }
                 is Outcome.Failure -> {
@@ -161,6 +174,14 @@ class RemoteAuthRepository(
                 }
             }
         }
+    }
+
+    /** Must hold the state mutex. Only contributor accounts schedule uploads and announcements. */
+    private fun updateUploadStart(session: StoredSession) {
+        val id = session.accountId
+        starts.value = if (session.roles.accountProfile() == AccountProfile.CONTRIBUTOR) {
+            starts.value + (id to ++loginGeneration)
+        } else starts.value - id
     }
 
     /** Must hold the state mutex. */
@@ -184,7 +205,7 @@ class RemoteAuthRepository(
 
     private fun StoredAccounts.withoutExpired(): StoredAccounts {
         val nowMs = now().toEpochMilliseconds()
-        val valid = sessions.filterValues { it.refreshExpiresAtMs > nowMs }
+        val valid = sessions.filterValues { it.refreshExpiresAtMs > nowMs && it.roles.accountProfile() != null }
         return StoredAccounts(current?.takeIf { it in valid } ?: valid.keys.firstOrNull(), valid)
     }
 

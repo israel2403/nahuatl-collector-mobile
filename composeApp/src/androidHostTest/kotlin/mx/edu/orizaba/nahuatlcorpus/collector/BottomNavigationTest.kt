@@ -17,6 +17,9 @@ import mx.edu.orizaba.nahuatlcorpus.collector.core.theme.TepetlTheme
 import mx.edu.orizaba.nahuatlcorpus.collector.data.auth.AuthRepository
 import mx.edu.orizaba.nahuatlcorpus.collector.data.auth.Session
 import mx.edu.orizaba.nahuatlcorpus.collector.data.catalog.CatalogRepository
+import mx.edu.orizaba.nahuatlcorpus.collector.data.catalog.CatalogItem
+import mx.edu.orizaba.nahuatlcorpus.collector.feature.review.data.ReviewRepository
+import mx.edu.orizaba.nahuatlcorpus.collector.feature.review.data.DemoReviewRepository
 import mx.edu.orizaba.nahuatlcorpus.collector.data.draft.*
 import mx.edu.orizaba.nahuatlcorpus.collector.data.upload.*
 import mx.edu.orizaba.nahuatlcorpus.collector.feature.profile.AppVersion
@@ -93,6 +96,53 @@ class BottomNavigationTest {
         compose.onNode(hasText("Tletl") and isToggleable()).assertIsOn()
         compose.onNode(hasText("Atl") and isToggleable()).assertIsOff()
         compose.onNodeWithText("Enviar 1 registro").performScrollTo().assertIsEnabled()
+    }
+
+    @Test
+    fun specialistTabsAndContributorRecordsUseTheSpecialistShell() {
+        mount(specialist = true)
+        val titles = listOf("Inicio", "Colaboradores", "Pendientes", "Validados", "Perfil")
+        compose.onAllNodes(tabRole).assertCountEquals(5)
+        titles.forEachIndexed { index, name -> compose.onAllNodes(tabRole)[index].assertTextEquals(name) }
+        tab("Perfil").performClick()
+        compose.onNodeWithText("Especialista").assertExists()
+        compose.onNodeWithText("Enviar automáticamente al guardar").assertDoesNotExist()
+        compose.runOnIdle { requireNotNull(dispatchBack).invoke() }
+        tab("Inicio").assertIsSelected()
+
+        tab("Colaboradores").performClick()
+        compose.onNode(hasScrollToNodeAction()).performScrollToNode(hasText("Ana García"))
+        compose.onNodeWithText("Ana García").performClick()
+        compose.onNodeWithText("Registros de Ana García").assertExists()
+        compose.onNode(hasScrollToNodeAction()).performScrollToNode(hasText("No enviado"))
+        compose.onNodeWithText("No enviado").assertHasNoClickAction()
+        compose.onNodeWithText("Tletl").assertHasNoClickAction()
+
+        compose.onNode(hasScrollToNodeAction()).performScrollToNode(hasText("Todas"))
+        compose.onAllNodesWithText("Naturaleza").filter(hasClickAction()).onFirst().performClick()
+        compose.onNodeWithText("Tletl").assertDoesNotExist()
+        compose.onNode(hasScrollToNodeAction()).performScrollToNode(hasText("Kuali tonali"))
+        compose.onNodeWithText("Kuali tonali").performClick()
+        compose.onNodeWithText("Revisión lingüística").assertExists()
+        compose.onNodeWithText("Kuali tonali").assertExists()
+    }
+
+    @Test
+    fun switchingBetweenContributorAndSpecialistReplacesTheTabs() {
+        mount(twoAccounts = true, secondSpecialist = true)
+        tab("Registros").assertExists()
+        tab("Perfil").performClick()
+        compose.onNodeWithText("Cambiar de cuenta").performScrollTo().performClick()
+        compose.onNodeWithText("luis@example.invalid").performClick()
+        tab("Inicio").assertIsSelected()
+        tab("Colaboradores").assertExists()
+        tab("Registros").assertDoesNotExist()
+
+        tab("Perfil").performClick()
+        compose.onNodeWithText("Cambiar de cuenta").performScrollTo().performClick()
+        compose.onNodeWithText("ana@example.invalid").performClick()
+        tab("Registros").assertExists()
+        tab("Colaboradores").assertDoesNotExist()
     }
 
     @Test
@@ -204,9 +254,13 @@ class BottomNavigationTest {
         signedIn: Boolean = true,
         twoAccounts: Boolean = false,
         submissions: List<Submission> = emptyList(),
+        specialist: Boolean = false,
+        secondSpecialist: Boolean = false,
     ) {
-        val account = Session("account", "Ana García", "ana@example.invalid", setOf(mx.edu.orizaba.nahuatlcorpus.shared.domain.Role.CONTRIBUTOR))
-        val other = account.copy(accountId = "other", fullname = "Luis García", email = "luis@example.invalid")
+        val account = Session("account", "Ana García", "ana@example.invalid", setOf(if (specialist) mx.edu.orizaba.nahuatlcorpus.shared.domain.Role.SPECIALIST
+            else mx.edu.orizaba.nahuatlcorpus.shared.domain.Role.CONTRIBUTOR))
+        val other = account.copy(accountId = "other", fullname = "Luis García", email = "luis@example.invalid",
+            roles = if (secondSpecialist) setOf(mx.edu.orizaba.nahuatlcorpus.shared.domain.Role.SPECIALIST) else account.roles)
         val auth = object : AuthRepository {
             override val session = MutableStateFlow<Session?>(account.takeIf { signedIn })
             override val accounts = MutableStateFlow(if (twoAccounts) listOf(account, other) else listOfNotNull(session.value))
@@ -241,7 +295,10 @@ class BottomNavigationTest {
             single<DraftStore> { store }
             single<DraftFiles> { files }
             single<AuthRepository> { auth }
-            single<CatalogRepository> { DemoCatalogRepository(emptyList(), emptyList()) }
+            single<ReviewRepository> { DemoReviewRepository() }
+            single<CatalogRepository> { DemoCatalogRepository(
+                listOf(CatalogItem("saludos", "Saludos"), CatalogItem("naturaleza", "Naturaleza")), emptyList(),
+            ) }
             single<AudioRecorder> {
                 object : AudioRecorder {
                     override val levels = emptyFlow<Float>()

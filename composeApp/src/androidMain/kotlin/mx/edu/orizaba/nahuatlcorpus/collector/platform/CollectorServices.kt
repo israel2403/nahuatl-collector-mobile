@@ -59,6 +59,8 @@ internal class CollectorServices private constructor(context: Context) {
     val auth = RemoteAuthRepository(http, KeystoreTokenStore(app), Dispatchers.IO, now)
     private val api = AuthorizedApi(http, { auth.accountId }, auth::tokensFor)
 
+    val reviewApi = AuthorizedApi(http, { auth.accountId }, auth::specialistTokensFor)
+
     val recordAudio = CachedRecordAudio(api, app.cacheDir.absolutePath, Dispatchers.IO)
 
     val catalog = RemoteCatalogRepository(api, database.catalogCacheDao(), { now().toEpochMilliseconds() })
@@ -86,14 +88,15 @@ internal class CollectorServices private constructor(context: Context) {
         scheduler = WorkManagerUploadScheduler(app),
         uploaderFor = { id ->
             ContributionUploader(
-                AuthorizedApi(http, auth.tokensFor(id)), Dispatchers.IO,
+                AuthorizedApi(http, auth.contributorTokensFor(id)), Dispatchers.IO,
                 "Android ${Build.VERSION.RELEASE}; ${Build.MANUFACTURER} ${Build.MODEL}",
             )
         },
-        hasSession = auth::hasSession,
-        signedInAccount = { auth.accountId },
+        hasSession = auth::canUpload,
+        signedInAccount = { auth.accountId?.takeIf(auth::canUpload) },
         nowMs = { now().toEpochMilliseconds() },
-        autoSend = autoSend::enabled,
+        autoSend = { id -> auth.canUpload(id) && autoSend.enabled(id) },
+        canStartUploads = auth::canUpload,
     )
 
     init {
@@ -102,7 +105,7 @@ internal class CollectorServices private constructor(context: Context) {
             var scheduled = emptyMap<String, Long>()
             auth.sessionStarts.collect { accounts ->
                 for ((id, generation) in accounts) {
-                    if (scheduled[id] != generation && auth.hasSession(id)) queue.resume(id)
+                    if (scheduled[id] != generation && auth.canUpload(id)) queue.resume(id)
                 }
                 scheduled = accounts
             }

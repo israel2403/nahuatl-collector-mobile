@@ -28,9 +28,9 @@ internal fun ProfileScreen(state: ProfileState, scroll: LazyListState, onIntent:
                         Panel(elevation = 1.dp) {
                             Text(state.name, style = MaterialTheme.typography.titleLarge)
                             Text(state.email)
-                            Pill(stringResource(Res.string.contributor_role), symbol = Res.drawable.nav_profile)
+                            Pill(stringResource(if (state.specialist) Res.string.specialist_role else Res.string.contributor_role), symbol = Res.drawable.nav_profile)
                         }
-                        Panel {
+                        if (!state.specialist) Panel {
                             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp),
                                 verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
                                 val label = stringResource(Res.string.auto_send)
@@ -63,7 +63,9 @@ internal fun ProfileScreen(state: ProfileState, scroll: LazyListState, onIntent:
             onDismissRequest = { onIntent(ProfileIntent.Cancel) },
             title = { Text(stringResource(Res.string.sign_out)) },
             text = {
-                Text(if (state.pendingSubmissions > 0) {
+                Text(if (state.specialist) {
+                    stringResource(Res.string.specialist_logout_hint)
+                } else if (state.pendingSubmissions > 0) {
                     stringResource(Res.string.pending_logout, state.pendingSubmissions)
                 } else stringResource(Res.string.sign_out_hint))
             },

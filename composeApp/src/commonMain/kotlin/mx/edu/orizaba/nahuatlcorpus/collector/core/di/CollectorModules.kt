@@ -1,6 +1,10 @@
 package mx.edu.orizaba.nahuatlcorpus.collector.core.di
 
 import kotlinx.coroutines.CoroutineScope
+import mx.edu.orizaba.nahuatlcorpus.collector.feature.review.*
+import mx.edu.orizaba.nahuatlcorpus.collector.feature.review.data.DemoReviewRepository
+import mx.edu.orizaba.nahuatlcorpus.collector.feature.review.data.ReviewRepository
+import org.koin.core.parameter.parametersOf
 import mx.edu.orizaba.nahuatlcorpus.collector.core.demo.DemoAudioPlayer
 import mx.edu.orizaba.nahuatlcorpus.collector.core.demo.DemoAudioRecorder
 import mx.edu.orizaba.nahuatlcorpus.collector.core.demo.DemoAuthRepository
@@ -43,6 +47,13 @@ internal val appModule = module {
     single<DraftStore> { RoomDraftStore(get<CollectorDatabase>().draftDao()) }
     single { DraftRepository(get(), get(), { Uuid.random().toString() }, { Clock.System.now().toEpochMilliseconds() }) }
     viewModel { LoginViewModel(get()) }
+    viewModel { (account: String) -> ContributorsViewModel(get { parametersOf(account) }, get()) }
+    viewModel { (account: String, id: String, name: String) ->
+        ContributorRecordsViewModel(id, name.takeIf(String::isNotBlank), get { parametersOf(account) }, get())
+    }
+    viewModel { (account: String, id: String, cachedText: String) ->
+        ReviewPreviewViewModel(get { parametersOf(account) }, id, cachedText.takeIf(String::isNotEmpty))
+    }
     viewModel { (session: Session) -> HomeViewModel(session, get()) }
     viewModel { (accountId: String) -> RecordsViewModel(accountId, get(), get(), get(), get()) }
     viewModel { (accountId: String, id: String) -> RecordDetailViewModel(accountId, id, get(), get(), get(), get()) }
@@ -57,6 +68,7 @@ internal fun demoModule(name: String, categories: List<CatalogItem>, variants: L
     single { AppVersion() }
     single<CoroutineScope> { DemoScope() } onClose { (it as? DemoScope)?.close() }
     single<AuthRepository> { DemoAuthRepository(name) }
+    single<ReviewRepository> { DemoReviewRepository() }
     single<CatalogRepository> { DemoCatalogRepository(categories, variants) }
     single<AudioRecorder> { DemoAudioRecorder(get(), get()) }
     single<TakeAnalyzer> { DemoTakeAnalyzer(get()) }

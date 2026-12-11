@@ -50,7 +50,7 @@ internal class DemoAuthRepository(private val contributorName: String) : AuthRep
             return Outcome.Failure(ApiFailure.Forbidden(ErrorCode.ACCOUNT_DISABLED))
         }
         if (password.isEmpty()) return Outcome.Failure(ApiFailure.Unauthenticated)
-        val contributor = Session(email.lowercase(), contributorName, email, setOf(Role.CONTRIBUTOR))
+        val contributor = Session(email.lowercase(), contributorName, email, setOf(if (email.equals("especialista@demo.mx", ignoreCase = true)) Role.SPECIALIST else Role.CONTRIBUTOR))
         saved.update { accounts -> accounts.filterNot { it.accountId == contributor.accountId } + contributor }
         current.value = contributor
         return Outcome.Success(contributor)

@@ -18,7 +18,9 @@ import mx.edu.orizaba.nahuatlcorpus.collector.feature.login.LoginRoute
 import mx.edu.orizaba.nahuatlcorpus.collector.feature.record.RecordRoute
 import mx.edu.orizaba.nahuatlcorpus.collector.feature.record.RecordViewModel
 import mx.edu.orizaba.nahuatlcorpus.collector.generated.resources.*
-import mx.edu.orizaba.nahuatlcorpus.shared.domain.Role
+import mx.edu.orizaba.nahuatlcorpus.collector.data.auth.profile
+import mx.edu.orizaba.nahuatlcorpus.collector.data.auth.AccountProfile
+import mx.edu.orizaba.nahuatlcorpus.collector.core.navigation.SpecialistShell
 import org.jetbrains.compose.resources.stringResource
 import org.koin.compose.KoinIsolatedContext
 import org.koin.compose.koinInject
@@ -69,22 +71,26 @@ internal fun collectorModules(platform: Module): List<Module> {
 private fun CollectorNavigation(onExit: () -> Unit, back: @Composable (() -> Unit) -> Unit) {
     val auth = koinInject<AuthRepository>()
     val session by auth.session.collectAsStateWithLifecycle()
-    val contributor = session?.takeIf { Role.CONTRIBUTOR in it.roles }
+    val active = session?.takeIf { it.profile != null }
+    val contributor = active?.takeIf { it.profile == AccountProfile.CONTRIBUTOR }
     // Session changes replace the whole navigation state, including saved tab stacks.
-    key(contributor?.accountId) {
+    key(active?.accountId, active?.profile) {
         val nav = rememberNavController()
-        NavHost(nav, startDestination = if (contributor == null) LoginDestination else MainDestination) {
+        NavHost(nav, startDestination = if (active == null) LoginDestination else MainDestination) {
             composable<LoginDestination> {
-                val close = { if (contributor == null) onExit() else { nav.popBackStack(); Unit } }
+                val close = { if (active == null) onExit() else { nav.popBackStack(); Unit } }
                 LoginRoute(koinViewModel(), onBack = close, onSignedIn = {
-                    if (contributor != null) nav.popBackStack()
+                    if (active != null) nav.popBackStack()
                 })
             }
             composable<MainDestination> {
-                if (contributor != null) MainShell(
+                val add = { nav.navigate(LoginDestination) { launchSingleTop = true } }
+                if (active?.profile == AccountProfile.SPECIALIST) {
+                    SpecialistShell(active, onExit, back, onAddAccount = add)
+                } else if (contributor != null) MainShell(
                     contributor, onRecord = { nav.navigate(RecordDestination) { launchSingleTop = true } },
                     onExit = onExit, back = back,
-                    onAddAccount = { nav.navigate(LoginDestination) { launchSingleTop = true } },
+                    onAddAccount = add,
                 )
             }
             composable<RecordDestination> {

@@ -9,6 +9,8 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import mx.edu.orizaba.nahuatlcorpus.collector.data.auth.AuthRepository
 import mx.edu.orizaba.nahuatlcorpus.collector.data.auth.Session
+import mx.edu.orizaba.nahuatlcorpus.collector.data.auth.AccountProfile
+import mx.edu.orizaba.nahuatlcorpus.collector.data.auth.profile
 import mx.edu.orizaba.nahuatlcorpus.collector.data.upload.SubmissionQueue
 import mx.edu.orizaba.nahuatlcorpus.collector.data.upload.AutoSendSettings
 import mx.edu.orizaba.nahuatlcorpus.collector.data.upload.MemoryAutoSendSettings
@@ -32,6 +34,7 @@ internal data class ProfileState(
     val autoSend: Boolean = false,
     val changingAutoSend: Boolean = false,
     val settingFailed: Boolean = false,
+    val specialist: Boolean = false,
 )
 
 internal sealed interface ProfileIntent {
@@ -52,15 +55,16 @@ internal class ProfileViewModel(
     version: AppVersion,
     private val settings: AutoSendSettings = MemoryAutoSendSettings(),
 ) : ViewModel() {
+    private val specialist = session.profile == AccountProfile.SPECIALIST
     private val mutableState = MutableStateFlow(ProfileState(session.fullname, session.email, version.name,
-        currentAccountId = session.accountId, autoSend = settings.enabled(session.accountId)))
+        currentAccountId = session.accountId, autoSend = !specialist && settings.enabled(session.accountId), specialist = specialist))
     val state = mutableState.asStateFlow()
 
     init {
         viewModelScope.launch {
             auth.accounts.collect { accounts -> mutableState.update { it.copy(accounts = accounts) } }
         }
-        viewModelScope.launch {
+        if (!specialist) viewModelScope.launch {
             queue.submissions(session.accountId).collect { items ->
                 val pending = items.count {
                     it.state == SubmissionState.SAVED || it.state == SubmissionState.QUEUED
@@ -76,7 +80,7 @@ internal class ProfileViewModel(
             ProfileIntent.OpenAccounts -> mutableState.update { it.copy(showAccounts = true, switchFailed = false) }
             ProfileIntent.CloseAccounts, ProfileIntent.AddAccount -> mutableState.update { it.copy(showAccounts = false) }
             is ProfileIntent.SwitchAccount -> switchAccount(intent.accountId)
-            is ProfileIntent.SetAutoSend -> if (!state.value.changingAutoSend) {
+            is ProfileIntent.SetAutoSend -> if (!specialist && !state.value.changingAutoSend) {
                 mutableState.update { it.copy(changingAutoSend = true, settingFailed = false) }
                 viewModelScope.launch {
                     try {

@@ -34,6 +34,7 @@ import mx.edu.orizaba.nahuatlcorpus.shared.jsonapi.getOrNull
 class FakeBackend(var now: Instant = Instant.parse("2026-12-08T12:00:00Z")) {
     val userId = "0b6f3f8e-8d4f-4a39-9a56-5b0b8b0c1d11"
     val secondUserId = "0b6f3f8e-8d4f-4a39-9a56-5b0b8b0c1d12"
+    var roles = listOf("CONTRIBUTOR")
     val requests = mutableListOf<String>()
 
     /** Statuses to answer instead of handling, consumed one per matching request ("PUT /api/v1/…"). */
@@ -123,7 +124,7 @@ class FakeBackend(var now: Instant = Instant.parse("2026-12-08T12:00:00Z")) {
             "accessToken":"$access","accessTokenExpiresAt":"${now + 15.minutes}",
             "refreshToken":"$refresh","refreshTokenExpiresAt":"${now + 30.days}"},
             "relationships":{"user":{"data":{"type":"users","id":"$id"}}}},
-            "included":[{"type":"users","id":"$id","attributes":{"fullname":"$name","email":"$email","roles":["CONTRIBUTOR"]}}]}""")
+            "included":[{"type":"users","id":"$id","attributes":{"fullname":"$name","email":"$email","roles":${JsonApiJson.encodeToString(roles)}}}]}""")
     }
 
     private fun MockRequestHandleScope.recordings(request: HttpRequestData, path: String, body: ByteArray): HttpResponseData {
