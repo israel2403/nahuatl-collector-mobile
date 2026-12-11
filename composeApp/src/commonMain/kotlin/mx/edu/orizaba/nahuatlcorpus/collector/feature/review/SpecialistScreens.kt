@@ -128,7 +128,7 @@ internal fun ContributorRecordsScreen(
                         Text(section.label, style = MaterialTheme.typography.titleLarge, color = TepetlColors.primary)
                     }
                     items(section.items, key = { it.id }) { item ->
-                        ReviewRecordCard(item) { onIntent(ContributorRecordsIntent.Open(item.id)) }
+                        ReviewRecordCard(item, showContributor = false) { onIntent(ContributorRecordsIntent.Open(item.id)) }
                     }
                 }
             }
@@ -137,7 +137,7 @@ internal fun ContributorRecordsScreen(
 }
 
 @Composable
-private fun CategoryChip(label: String, selected: Boolean, onClick: () -> Unit) {
+internal fun CategoryChip(label: String, selected: Boolean, onClick: () -> Unit) {
     FilterChip(
         selected = selected, onClick = onClick, label = { Text(label) },
         modifier = Modifier.heightIn(min = 48.dp), shape = CircleShape, border = null,
@@ -149,7 +149,7 @@ private fun CategoryChip(label: String, selected: Boolean, onClick: () -> Unit) 
 }
 
 @Composable
-private fun ReviewRecordCard(item: ReviewItem, open: () -> Unit) {
+internal fun ReviewRecordCard(item: ReviewItem, showContributor: Boolean, open: () -> Unit) {
     val value = item.attributes
     Panel(color = if (item.canOpen) TepetlColors.surfaceContainerLowest else TepetlColors.surfaceContainerLow,
         modifier = if (item.canOpen) Modifier.clickable(role = Role.Button, onClick = open) else Modifier,
@@ -162,6 +162,8 @@ private fun ReviewRecordCard(item: ReviewItem, open: () -> Unit) {
         }
         Text(value.spanishText?.takeIf(String::isNotBlank) ?: stringResource(Res.string.specialist_no_translation),
             style = MaterialTheme.typography.bodyMedium, color = ink)
+        if (showContributor) Text(contributorName(value.contributorName), style = MaterialTheme.typography.labelMedium,
+            color = TepetlColors.onSurfaceVariant)
         val kind = when (value.kind) {
             ContributionKind.WORD -> stringResource(Res.string.word)
             ContributionKind.PHRASE -> stringResource(Res.string.phrase)
@@ -204,12 +206,15 @@ internal fun contributorName(name: String?) = name?.takeIf(String::isNotBlank) ?
 
 @Composable
 private fun Totals(sent: Long, unsent: Long, validated: Long) {
-    Text(stringResource(Res.string.specialist_totals, sent, unsent, validated),
+    val sentText = pluralStringResource(Res.plurals.specialist_sent_count, quantity(sent), sent)
+    val unsentText = pluralStringResource(Res.plurals.specialist_unsent_count, quantity(unsent), unsent)
+    val validatedText = pluralStringResource(Res.plurals.specialist_validated_count, quantity(validated), validated)
+    Text(stringResource(Res.string.specialist_totals, sentText, unsentText, validatedText),
         style = MaterialTheme.typography.bodyMedium, color = TepetlColors.onSurfaceVariant)
 }
 
 @Composable
-private fun relativeActivity(value: String): String? {
+internal fun relativeActivity(value: String): String? {
     val instant = runCatching { Instant.parse(value) }.getOrNull() ?: return null
     val elapsed = Clock.System.now() - instant
     val minutes = elapsed.inWholeMinutes.coerceAtLeast(0)
@@ -227,6 +232,14 @@ private fun relativeActivity(value: String): String? {
 
 @Composable
 internal fun ReviewError(error: ApiFailure, retry: () -> Unit) {
+    Panel {
+        Problem(reviewErrorText(error))
+        Action(stringResource(Res.string.retry), retry)
+    }
+}
+
+@Composable
+internal fun reviewErrorText(error: ApiFailure): String {
     val code = when (error) {
         is ApiFailure.Conflict -> error.code
         is ApiFailure.Forbidden -> error.code
@@ -240,10 +253,7 @@ internal fun ReviewError(error: ApiFailure, retry: () -> Unit) {
         ErrorCode.SELF_REVIEW_FORBIDDEN -> Res.string.specialist_self_review
         else -> if (error is ApiFailure.Transient) Res.string.offline_error else Res.string.specialist_load_error
     }
-    Panel {
-        Problem(stringResource(message))
-        Action(stringResource(Res.string.retry), retry)
-    }
+    return stringResource(message)
 }
 
 @Composable
@@ -252,3 +262,7 @@ internal fun ReviewLoading() {
         CircularProgressIndicator()
     }
 }
+
+private fun quantity(value: Long): Int = value.coerceIn(0, Int.MAX_VALUE.toLong()).toInt()
+
+internal fun Modifier.reviewClick(open: () -> Unit) = clickable(role = Role.Button, onClick = open)

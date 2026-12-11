@@ -1,6 +1,8 @@
 package mx.edu.orizaba.nahuatlcorpus.collector.platform
 
 import android.content.Context
+import mx.edu.orizaba.nahuatlcorpus.collector.feature.review.data.RemoteReviewAudio
+import mx.edu.orizaba.nahuatlcorpus.collector.data.upload.CachedTakeDownloader
 import android.content.SharedPreferences
 import android.content.pm.PackageManager
 import android.os.Build
@@ -21,6 +23,8 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import mx.edu.orizaba.nahuatlcorpus.collector.data.auth.RemoteAuthRepository
+import mx.edu.orizaba.nahuatlcorpus.collector.data.auth.AccountProfile
+import mx.edu.orizaba.nahuatlcorpus.collector.data.auth.profile
 import mx.edu.orizaba.nahuatlcorpus.collector.data.catalog.RemoteCatalogRepository
 import mx.edu.orizaba.nahuatlcorpus.collector.data.draft.DraftFiles
 import mx.edu.orizaba.nahuatlcorpus.collector.data.local.CollectorDatabase
@@ -59,7 +63,13 @@ internal class CollectorServices private constructor(context: Context) {
     val auth = RemoteAuthRepository(http, KeystoreTokenStore(app), Dispatchers.IO, now)
     private val api = AuthorizedApi(http, { auth.accountId }, auth::tokensFor)
 
-    val reviewApi = AuthorizedApi(http, { auth.accountId }, auth::specialistTokensFor)
+    val reviewApi = AuthorizedApi(http, {
+        auth.session.value?.takeIf { it.profile == AccountProfile.SPECIALIST }?.accountId
+    }, auth::specialistTokensFor)
+
+    val reviewAudio = RemoteReviewAudio(
+        CachedTakeDownloader(reviewApi, app.cacheDir.absolutePath, Dispatchers.IO),
+    )
 
     val recordAudio = CachedRecordAudio(api, app.cacheDir.absolutePath, Dispatchers.IO)
 

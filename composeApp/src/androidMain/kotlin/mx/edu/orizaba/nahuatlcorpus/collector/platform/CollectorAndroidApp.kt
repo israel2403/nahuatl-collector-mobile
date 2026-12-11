@@ -28,6 +28,7 @@ import mx.edu.orizaba.nahuatlcorpus.collector.data.upload.RecordAudio
 import mx.edu.orizaba.nahuatlcorpus.collector.feature.profile.AppVersion
 import mx.edu.orizaba.nahuatlcorpus.collector.feature.review.data.RemoteReviewRepository
 import mx.edu.orizaba.nahuatlcorpus.collector.feature.review.data.ReviewRepository
+import mx.edu.orizaba.nahuatlcorpus.collector.feature.review.data.ReviewAudio
 import org.koin.core.KoinApplication
 import org.koin.core.module.Module
 import org.koin.dsl.koinApplication
@@ -58,6 +59,7 @@ fun CollectorAndroidApp(onExit: () -> Unit) {
             single<DraftAudioPaths> { services.files }
             single<AuthRepository> { services.auth }
             factory<ReviewRepository> { (accountId: String) -> RemoteReviewRepository(services.reviewApi, accountId) }
+            single<ReviewAudio> { services.reviewAudio }
             single {
                 @Suppress("DEPRECATION")
                 val name = runCatching { context.packageManager.getPackageInfo(context.packageName, 0).versionName }.getOrNull()

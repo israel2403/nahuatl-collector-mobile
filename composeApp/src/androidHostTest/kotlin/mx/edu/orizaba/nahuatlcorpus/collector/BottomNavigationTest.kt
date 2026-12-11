@@ -19,6 +19,8 @@ import mx.edu.orizaba.nahuatlcorpus.collector.data.auth.Session
 import mx.edu.orizaba.nahuatlcorpus.collector.data.catalog.CatalogRepository
 import mx.edu.orizaba.nahuatlcorpus.collector.data.catalog.CatalogItem
 import mx.edu.orizaba.nahuatlcorpus.collector.feature.review.data.ReviewRepository
+import mx.edu.orizaba.nahuatlcorpus.collector.feature.review.data.ReviewAudio
+import mx.edu.orizaba.nahuatlcorpus.shared.jsonapi.ApiFailure
 import mx.edu.orizaba.nahuatlcorpus.collector.feature.review.data.DemoReviewRepository
 import mx.edu.orizaba.nahuatlcorpus.collector.data.draft.*
 import mx.edu.orizaba.nahuatlcorpus.collector.data.upload.*
@@ -296,6 +298,7 @@ class BottomNavigationTest {
             single<DraftFiles> { files }
             single<AuthRepository> { auth }
             single<ReviewRepository> { DemoReviewRepository() }
+            single<ReviewAudio> { ReviewAudio { _, _, _ -> Outcome.Failure(ApiFailure.NotFound) } }
             single<CatalogRepository> { DemoCatalogRepository(
                 listOf(CatalogItem("saludos", "Saludos"), CatalogItem("naturaleza", "Naturaleza")), emptyList(),
             ) }

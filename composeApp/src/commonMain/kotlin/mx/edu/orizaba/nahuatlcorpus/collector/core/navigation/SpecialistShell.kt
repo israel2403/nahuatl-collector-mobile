@@ -3,7 +3,6 @@ package mx.edu.orizaba.nahuatlcorpus.collector.core.navigation
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material3.Scaffold
-import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.lifecycle.Lifecycle
@@ -21,11 +20,10 @@ import mx.edu.orizaba.nahuatlcorpus.collector.core.theme.TepetlColors
 import mx.edu.orizaba.nahuatlcorpus.collector.data.auth.Session
 import mx.edu.orizaba.nahuatlcorpus.collector.feature.profile.*
 import mx.edu.orizaba.nahuatlcorpus.collector.feature.review.*
-import mx.edu.orizaba.nahuatlcorpus.collector.feature.review.data.ReviewItem
+import mx.edu.orizaba.nahuatlcorpus.collector.feature.review.data.ReviewResult
 import mx.edu.orizaba.nahuatlcorpus.collector.generated.resources.*
 import org.jetbrains.compose.resources.DrawableResource
 import org.jetbrains.compose.resources.StringResource
-import org.jetbrains.compose.resources.stringResource
 import org.koin.compose.viewmodel.koinViewModel
 import org.koin.core.parameter.parametersOf
 
@@ -55,7 +53,8 @@ internal fun SpecialistShell(
     val nav = rememberNavController()
     val entry by nav.currentBackStackEntryAsState()
     val current = SpecialistTab.entries.firstOrNull { it.name == entry?.destination?.route }
-    var preview by remember { mutableStateOf<ReviewItem?>(null) }
+    val pending = koinViewModel<ReviewListViewModel>(key = "pending", parameters = { parametersOf(session.accountId, ReviewListMode.PENDING) })
+    val validated = koinViewModel<ReviewListViewModel>(key = "validated", parameters = { parametersOf(session.accountId, ReviewListMode.VALIDATED) })
     val contributors = koinViewModel<ContributorsViewModel>(parameters = { parametersOf(session.accountId) })
 
     fun select(tab: SpecialistTab) {
@@ -74,10 +73,39 @@ internal fun SpecialistShell(
         bottomBar = { if (current != null) BottomBar(SpecialistTab.entries, current, ::select) },
     ) { padding ->
         NavHost(nav, startDestination = SpecialistTab.HOME.name, modifier = Modifier.padding(padding)) {
-            for (tab in listOf(SpecialistTab.HOME, SpecialistTab.PENDING, SpecialistTab.VALIDATED)) composable(tab.name) {
-                TabPage(rememberLazyListState()) {
-                    item { TabHeading(stringResource(tab.title)) }
-                    item { Panel { Text(stringResource(Res.string.specialist_coming_soon)) } }
+            composable(SpecialistTab.HOME.name) {
+                val model = koinViewModel<SpecialistHomeViewModel>(parameters = { parametersOf(session) })
+                val state by model.state.collectAsStateWithLifecycle()
+                LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { model.onIntent(SpecialistHomeIntent.Refresh) }
+                SpecialistHomeScreen(state, rememberLazyListState()) { intent ->
+                    when (intent) {
+                        SpecialistHomeIntent.Pending -> {
+                            pending.onIntent(ReviewListIntent.Result(ReviewResult.PENDING))
+                            select(SpecialistTab.PENDING)
+                        }
+                        SpecialistHomeIntent.InReview -> {
+                            pending.onIntent(ReviewListIntent.Result(ReviewResult.IN_REVIEW))
+                            select(SpecialistTab.PENDING)
+                        }
+                        SpecialistHomeIntent.Validated -> {
+                            validated.onIntent(ReviewListIntent.Result(null))
+                            select(SpecialistTab.VALIDATED)
+                        }
+                        is SpecialistHomeIntent.Open -> nav.navigate(ReviewDestination(intent.id)) { launchSingleTop = true }
+                        SpecialistHomeIntent.Refresh -> model.onIntent(intent)
+                    }
+                }
+            }
+            for ((tab, model) in listOf(SpecialistTab.PENDING to pending, SpecialistTab.VALIDATED to validated)) composable(tab.name) {
+                val state by model.state.collectAsStateWithLifecycle()
+                LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { model.onIntent(ReviewListIntent.Refresh) }
+                ReviewListScreen(state, rememberLazyListState()) { intent ->
+                    when (intent) {
+                        is ReviewListIntent.Open -> if (state.items.any { it.id == intent.id && it.canOpen }) {
+                            nav.navigate(ReviewDestination(intent.id)) { launchSingleTop = true }
+                        }
+                        else -> model.onIntent(intent)
+                    }
                 }
             }
             composable(SpecialistTab.CONTRIBUTORS.name) {
@@ -98,7 +126,6 @@ internal fun SpecialistShell(
                 LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { model.onIntent(ContributorRecordsIntent.Refresh) }
                 LaunchedEffect(model) {
                     model.effects.collect { item ->
-                        preview = item
                         nav.navigate(ReviewDestination(item.id)) { launchSingleTop = true }
                     }
                 }
@@ -106,18 +133,15 @@ internal fun SpecialistShell(
             }
             composable<ReviewDestination> { entry ->
                 val id = entry.toRoute<ReviewDestination>().id
-                val text = preview?.takeIf { it.id == id }?.attributes?.nahuatlText.orEmpty()
-                val model = koinViewModel<ReviewPreviewViewModel>(parameters = { parametersOf(session.accountId, id, text) })
+                val model = koinViewModel<ReviewDetailViewModel>(parameters = { parametersOf(session.accountId, id) })
                 val state by model.state.collectAsStateWithLifecycle()
-                Page(stringResource(Res.string.specialist_review_title), back = { nav.popBackStack() }) {
-                    val failure = state.failure
-                    val recording = state.text
-                    when {
-                        failure != null -> ReviewError(failure, model::refresh)
-                        recording != null -> TabHeading(recording)
-                        else -> ReviewLoading()
-                    }
-                }
+                LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { model.onIntent(ReviewDetailIntent.Refresh) }
+                LifecycleEventEffect(Lifecycle.Event.ON_PAUSE) { model.onIntent(ReviewDetailIntent.StopPlayback) }
+                DisposableEffect(model) { onDispose { model.onIntent(ReviewDetailIntent.StopPlayback) } }
+                ReviewDetailScreen(state, rememberLazyListState(), onBack = {
+                    model.onIntent(ReviewDetailIntent.StopPlayback)
+                    nav.popBackStack()
+                }, onIntent = model::onIntent)
             }
             composable(SpecialistTab.PROFILE.name) {
                 val model = koinViewModel<ProfileViewModel>(parameters = { parametersOf(session) })
