@@ -18,6 +18,7 @@ class AndroidAudioPlayer(private val scope: CoroutineScope) : AudioPlayer {
     private val position = MutableStateFlow<Long?>(null)
     private var player: MediaPlayer? = null
     private var ticker: Job? = null
+    private var paused = false
 
     override val positionMs: StateFlow<Long?> = position.asStateFlow()
 
@@ -45,6 +46,27 @@ class AndroidAudioPlayer(private val scope: CoroutineScope) : AudioPlayer {
         media.setOnCompletionListener { if (player === it) stop() }
         media.start()
         position.value = 0
+        track(media)
+    }
+
+    override fun pause(): Boolean {
+        val media = player ?: return false
+        if (position.value == null || paused || runCatching { media.pause() }.isFailure) return false
+        ticker?.cancel()
+        ticker = null
+        paused = true
+        return true
+    }
+
+    override fun resume(): Boolean {
+        val media = player ?: return false
+        if (!paused || runCatching { media.start() }.isFailure) return false
+        paused = false
+        track(media)
+        return true
+    }
+
+    private fun track(media: MediaPlayer) {
         ticker = scope.launch(Dispatchers.Main) {
             while (player === media) {
                 position.value = runCatching { media.currentPosition.toLong() }.getOrNull()
@@ -58,6 +80,7 @@ class AndroidAudioPlayer(private val scope: CoroutineScope) : AudioPlayer {
         ticker = null
         player?.let { runCatching { it.stop() }; it.release() }
         player = null
+        paused = false
         position.value = null
     }
 }

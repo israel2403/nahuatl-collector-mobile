@@ -149,26 +149,3 @@ internal class ContributorRecordsViewModel(
 }
 
 private fun List<CatalogItem>.labels() = associate { it.code to it.label }
-
-internal data class ReviewPreviewState(val text: String? = null, val failure: ApiFailure? = null)
-
-internal class ReviewPreviewViewModel(
-    private val repository: ReviewRepository, private val id: String, cachedText: String?,
-) : ViewModel() {
-    private val mutable = MutableStateFlow(ReviewPreviewState(text = cachedText))
-    val state = mutable.asStateFlow()
-    private var request: Job? = null
-
-    init { if (cachedText == null) refresh() }
-
-    fun refresh() {
-        if (request?.isActive == true) return
-        mutable.update { it.copy(failure = null) }
-        request = viewModelScope.launch {
-            mutable.value = when (val result = repository.item(id)) {
-                is Outcome.Success -> ReviewPreviewState(text = result.value.attributes.nahuatlText)
-                is Outcome.Failure -> ReviewPreviewState(failure = result.error)
-            }
-        }
-    }
-}

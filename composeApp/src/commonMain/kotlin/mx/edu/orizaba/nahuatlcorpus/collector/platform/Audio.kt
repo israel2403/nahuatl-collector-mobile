@@ -63,6 +63,9 @@ interface AudioPlayer {
 
     suspend fun play(filePath: String)
 
+    fun pause(): Boolean = false
+    fun resume(): Boolean = false
+
     fun stop()
 }
 

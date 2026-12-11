@@ -4,6 +4,9 @@ import kotlinx.coroutines.CoroutineScope
 import mx.edu.orizaba.nahuatlcorpus.collector.feature.review.*
 import mx.edu.orizaba.nahuatlcorpus.collector.feature.review.data.DemoReviewRepository
 import mx.edu.orizaba.nahuatlcorpus.collector.feature.review.data.ReviewRepository
+import mx.edu.orizaba.nahuatlcorpus.collector.feature.review.data.ReviewAudio
+import mx.edu.orizaba.nahuatlcorpus.shared.jsonapi.ApiFailure
+import mx.edu.orizaba.nahuatlcorpus.shared.jsonapi.Outcome
 import org.koin.core.parameter.parametersOf
 import mx.edu.orizaba.nahuatlcorpus.collector.core.demo.DemoAudioPlayer
 import mx.edu.orizaba.nahuatlcorpus.collector.core.demo.DemoAudioRecorder
@@ -51,9 +54,11 @@ internal val appModule = module {
     viewModel { (account: String, id: String, name: String) ->
         ContributorRecordsViewModel(id, name.takeIf(String::isNotBlank), get { parametersOf(account) }, get())
     }
-    viewModel { (account: String, id: String, cachedText: String) ->
-        ReviewPreviewViewModel(get { parametersOf(account) }, id, cachedText.takeIf(String::isNotEmpty))
+    viewModel { (account: String, id: String) ->
+        ReviewDetailViewModel(account, id, get { parametersOf(account) }, get(), get(), get())
     }
+    viewModel { (account: String, mode: ReviewListMode) -> ReviewListViewModel(get { parametersOf(account) }, mode) }
+    viewModel { (session: Session) -> SpecialistHomeViewModel(session.fullname, get { parametersOf(session.accountId) }) }
     viewModel { (session: Session) -> HomeViewModel(session, get()) }
     viewModel { (accountId: String) -> RecordsViewModel(accountId, get(), get(), get(), get()) }
     viewModel { (accountId: String, id: String) -> RecordDetailViewModel(accountId, id, get(), get(), get(), get()) }
@@ -69,6 +74,7 @@ internal fun demoModule(name: String, categories: List<CatalogItem>, variants: L
     single<CoroutineScope> { DemoScope() } onClose { (it as? DemoScope)?.close() }
     single<AuthRepository> { DemoAuthRepository(name) }
     single<ReviewRepository> { DemoReviewRepository() }
+    single<ReviewAudio> { ReviewAudio { _, _, _ -> Outcome.Failure(ApiFailure.NotFound) } }
     single<CatalogRepository> { DemoCatalogRepository(categories, variants) }
     single<AudioRecorder> { DemoAudioRecorder(get(), get()) }
     single<TakeAnalyzer> { DemoTakeAnalyzer(get()) }

@@ -1,0 +1,171 @@
+package mx.edu.orizaba.nahuatlcorpus.collector.feature.review
+
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.material3.*
+import androidx.compose.material3.pulltorefresh.PullToRefreshBox
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.dp
+import mx.edu.orizaba.nahuatlcorpus.collector.core.components.*
+import mx.edu.orizaba.nahuatlcorpus.collector.core.theme.TepetlColors
+import mx.edu.orizaba.nahuatlcorpus.collector.feature.review.data.*
+import mx.edu.orizaba.nahuatlcorpus.collector.generated.resources.*
+import mx.edu.orizaba.nahuatlcorpus.shared.domain.ContributionKind
+import org.jetbrains.compose.resources.painterResource
+import org.jetbrains.compose.resources.stringResource
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+internal fun ReviewListScreen(state: ReviewListState, scroll: LazyListState, onIntent: (ReviewListIntent) -> Unit) {
+    val pending = state.mode == ReviewListMode.PENDING
+    val refresh = { onIntent(ReviewListIntent.Refresh) }
+    PullToRefreshBox(isRefreshing = state.loading && state.items.isNotEmpty(), onRefresh = refresh) {
+        TabPage(scroll) {
+            item { TabHeading(stringResource(if (pending) Res.string.specialist_pending else Res.string.specialist_validated)) }
+            item {
+                FormInput(state.query, { onIntent(ReviewListIntent.Search(it)) }, stringResource(Res.string.specialist_record_search),
+                    icon = Res.drawable.ms_search, fill = TepetlColors.surfaceContainerLowest, login = true)
+            }
+            item {
+                Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).selectableGroup(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    if (pending) {
+                        CategoryChip(stringResource(Res.string.specialist_all_categories), state.kind == null) {
+                            onIntent(ReviewListIntent.Kind(null))
+                        }
+                        CategoryChip(stringResource(Res.string.daily_goal_words), state.kind == ContributionKind.WORD) {
+                            onIntent(ReviewListIntent.Kind(ContributionKind.WORD))
+                        }
+                        CategoryChip(stringResource(Res.string.daily_goal_phrases), state.kind == ContributionKind.PHRASE) {
+                            onIntent(ReviewListIntent.Kind(ContributionKind.PHRASE))
+                        }
+                    } else {
+                        CategoryChip(stringResource(Res.string.specialist_all_results), state.result == null) {
+                            onIntent(ReviewListIntent.Result(null))
+                        }
+                        for ((result, label) in listOf(
+                            ReviewResult.COMPLETE to Res.string.specialist_completed_list,
+                            ReviewResult.PARTIAL to Res.string.specialist_partial_list,
+                            ReviewResult.INCORRECT to Res.string.specialist_incorrect_list,
+                            ReviewResult.CORRECTION_REQUESTED to Res.string.specialist_correction,
+                        )) CategoryChip(stringResource(label), state.result == result) { onIntent(ReviewListIntent.Result(result)) }
+                    }
+                }
+            }
+            if (pending && state.result != null) item {
+                TextButton(onClick = { onIntent(ReviewListIntent.Result(null)) }) {
+                    Text(stringResource(if (state.result == ReviewResult.IN_REVIEW) Res.string.specialist_filter_in_review
+                        else Res.string.specialist_filter_pending))
+                }
+            }
+            when {
+                state.failure != null -> item { ReviewError(state.failure, refresh) }
+                state.loading && state.items.isEmpty() -> item { ReviewLoading() }
+                state.items.isEmpty() -> item {
+                    Panel { Text(stringResource(if (pending) Res.string.specialist_empty_pending else Res.string.specialist_empty_validated)) }
+                }
+            }
+            items(state.items, key = { it.id }) { item ->
+                ReviewRecordCard(item, showContributor = true) { onIntent(ReviewListIntent.Open(item.id)) }
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+internal fun SpecialistHomeScreen(state: SpecialistHomeState, scroll: LazyListState, onIntent: (SpecialistHomeIntent) -> Unit) {
+    val stats = state.stats
+    val refresh = { onIntent(SpecialistHomeIntent.Refresh) }
+    PullToRefreshBox(isRefreshing = state.loading && stats != null, onRefresh = refresh) {
+        TabPage(scroll) {
+            item {
+                Panel(elevation = 1.dp) {
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+                        Image(painterResource(Res.drawable.tepetl_logo), null, Modifier.size(48.dp))
+                        Column {
+                            Text(stringResource(Res.string.specialist_review_title), style = MaterialTheme.typography.labelSmall,
+                                color = TepetlColors.primary)
+                            TabHeading(if (state.firstName.isBlank()) stringResource(Res.string.welcome)
+                                else stringResource(Res.string.welcome_named, state.firstName))
+                        }
+                    }
+                }
+            }
+            if (state.failure != null) item { ReviewError(state.failure, refresh) }
+            if (stats == null && state.loading) item { ReviewLoading() }
+            if (stats != null) {
+                item { ReviewGoalCard(stats.goal) }
+                item {
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        ReviewCount(stats.counts.pending, stringResource(Res.string.specialist_pending), Modifier.weight(1f)) {
+                            onIntent(SpecialistHomeIntent.Pending)
+                        }
+                        ReviewCount(stats.counts.inReview, stringResource(Res.string.specialist_in_review), Modifier.weight(1f)) {
+                            onIntent(SpecialistHomeIntent.InReview)
+                        }
+                        ReviewCount(stats.counts.validated, stringResource(Res.string.specialist_validated), Modifier.weight(1f)) {
+                            onIntent(SpecialistHomeIntent.Validated)
+                        }
+                    }
+                }
+                item { TabHeading(stringResource(Res.string.specialist_recent)) }
+                if (stats.recent.isEmpty()) item { Panel { Text(stringResource(Res.string.specialist_no_recent)) } }
+                items(stats.recent, key = { "${it.contributionId}:${it.number}" }) { recent ->
+                    Panel(modifier = Modifier.reviewClick { onIntent(SpecialistHomeIntent.Open(recent.contributionId)) },
+                        elevation = 1.dp, spacing = 4.dp) {
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Text(recent.nahuatlText, Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
+                            VerdictPill(recent.verdict)
+                        }
+                        Text(stringResource(Res.string.take_label, recent.number), style = MaterialTheme.typography.labelMedium)
+                        val activity = listOfNotNull(recent.specialistName, relativeActivity(recent.decidedAt))
+                        if (activity.isNotEmpty()) Text(activity.joinToString(" · "), style = MaterialTheme.typography.bodySmall,
+                            color = TepetlColors.onSurfaceVariant)
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ReviewGoalCard(goal: ReviewGoal) {
+    Panel(elevation = 1.dp) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text(stringResource(Res.string.daily_goal), Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
+            if (goal.met) Pill(stringResource(Res.string.specialist_goal_met), small = true)
+        }
+        GoalLine(stringResource(Res.string.daily_goal_words), goal.words)
+        GoalLine(stringResource(Res.string.daily_goal_phrases), goal.phrases)
+        Text(stringResource(Res.string.specialist_goal_explanation), style = MaterialTheme.typography.bodySmall)
+    }
+}
+
+@Composable
+private fun GoalLine(label: String, count: ReviewGoalCount) {
+    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+            Text(label, style = MaterialTheme.typography.bodyMedium)
+            Text(stringResource(Res.string.daily_goal_progress, count.done, count.target), style = MaterialTheme.typography.bodyMedium)
+        }
+        LinearProgressIndicator(progress = { if (count.target <= 0) 0f else (count.done.toFloat() / count.target).coerceIn(0f, 1f) },
+            Modifier.fillMaxWidth().height(8.dp), color = TepetlColors.primary, trackColor = TepetlColors.surfaceContainer,
+            drawStopIndicator = {})
+    }
+}
+
+@Composable
+private fun ReviewCount(count: Long, label: String, modifier: Modifier, open: () -> Unit) {
+    Panel(color = TepetlColors.surfaceContainerLow, modifier = modifier.reviewClick(open), padding = 12.dp, spacing = 4.dp) {
+        Text(count.toString(), style = MaterialTheme.typography.headlineSmall)
+        Text(label, style = MaterialTheme.typography.bodySmall)
+    }
+}
