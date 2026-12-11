@@ -135,7 +135,7 @@ class ReviewWorkflowTest {
     }
 
     @Test
-    fun queueFiltersAndSortsMatchTheApiAndValidatedRequiresAllThreeVerdicts() = withMain { store ->
+    fun queueFiltersAndSortsMatchTheApiAndValidatedIncludesCorrectionRequests() = withMain { store ->
         val repo = FakeReviews(sample)
         val pending = ReviewListViewModel(repo, ReviewListMode.PENDING).store(store, "pending")
         pending.onIntent(ReviewListIntent.Refresh)
@@ -159,7 +159,7 @@ class ReviewWorkflowTest {
         runCurrent()
         assertEquals(ReviewSort.COMPLETED_DESC, repo.filter?.sort)
         assertEquals(validatedResults, repo.filter?.results)
-        assertTrue(validated.state.value.items.isEmpty())
+        assertEquals(1, validated.state.value.items.size)
         validated.onIntent(ReviewListIntent.Result(ReviewResult.PARTIAL))
         runCurrent()
         assertEquals(setOf(ReviewResult.PARTIAL), repo.filter?.results)

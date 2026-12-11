@@ -12,7 +12,6 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import mx.edu.orizaba.nahuatlcorpus.collector.feature.review.data.*
 import mx.edu.orizaba.nahuatlcorpus.shared.domain.ContributionKind
-import mx.edu.orizaba.nahuatlcorpus.shared.domain.REQUIRED_TAKES
 import mx.edu.orizaba.nahuatlcorpus.shared.jsonapi.ApiFailure
 import mx.edu.orizaba.nahuatlcorpus.shared.jsonapi.Outcome
 
@@ -87,9 +86,8 @@ internal class ReviewListViewModel(private val repository: ReviewRepository, mod
             currentCoroutineContext().ensureActive()
             when (result) {
                 is Outcome.Success -> mutable.update { current ->
-                    val items = result.value.filter {
-                        it.canOpen && (current.mode != ReviewListMode.VALIDATED || it.attributes.reviewedTakes == REQUIRED_TAKES)
-                    }
+                    // A correction request ends the specialist's work on a record even with takes left undecided.
+                    val items = result.value.filter { it.canOpen }
                     current.copy(items = items, loading = false)
                 }
                 is Outcome.Failure -> mutable.update { it.copy(loading = false, failure = result.error) }
