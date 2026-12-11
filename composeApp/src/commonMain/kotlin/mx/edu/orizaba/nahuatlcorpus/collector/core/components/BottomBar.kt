@@ -17,13 +17,19 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import mx.edu.orizaba.nahuatlcorpus.collector.core.theme.TepetlColors
 import mx.edu.orizaba.nahuatlcorpus.collector.generated.resources.*
 import org.jetbrains.compose.resources.DrawableResource
 import org.jetbrains.compose.resources.StringResource
 import org.jetbrains.compose.resources.stringResource
 
-internal enum class MainTab(val title: StringResource, val icon: DrawableResource) {
+internal interface NavigationTab {
+    val title: StringResource
+    val icon: DrawableResource
+}
+
+internal enum class MainTab(override val title: StringResource, override val icon: DrawableResource) : NavigationTab {
     HOME(Res.string.tab_home, Res.drawable.nav_home),
     RECORDS(Res.string.tab_records, Res.drawable.nav_records),
     SYNC(Res.string.tab_sync, Res.drawable.nav_sync),
@@ -31,7 +37,11 @@ internal enum class MainTab(val title: StringResource, val icon: DrawableResourc
 }
 
 @Composable
-internal fun BottomBar(selected: MainTab, onSelect: (MainTab) -> Unit) {
+internal fun BottomBar(selected: MainTab, onSelect: (MainTab) -> Unit) =
+    BottomBar(MainTab.entries, selected, onSelect)
+
+@Composable
+internal fun <T : NavigationTab> BottomBar(tabs: List<T>, selected: T, onSelect: (T) -> Unit) {
     val white = TepetlColors.surfaceContainerLowest
     val activeBackground = TepetlColors.secondaryContainer.copy(alpha = .4f).compositeOver(white)
     Column(Modifier.fillMaxWidth().background(white)) {
@@ -40,7 +50,7 @@ internal fun BottomBar(selected: MainTab, onSelect: (MainTab) -> Unit) {
             Modifier.fillMaxWidth().navigationBarsPadding().padding(6.dp).selectableGroup(),
             horizontalArrangement = Arrangement.spacedBy(4.dp),
         ) {
-            for (tab in MainTab.entries) {
+            for (tab in tabs) {
                 val active = selected == tab
                 val ink = if (active) TepetlColors.primaryContainer else TepetlColors.onSurfaceVariant
                 Column(
@@ -55,6 +65,7 @@ internal fun BottomBar(selected: MainTab, onSelect: (MainTab) -> Unit) {
                     Text(
                         stringResource(tab.title), color = ink, textAlign = TextAlign.Center,
                         style = MaterialTheme.typography.bodySmall,
+                        fontSize = if (tabs.size > 4) 10.sp else MaterialTheme.typography.bodySmall.fontSize,
                         fontWeight = if (active) FontWeight.Bold else FontWeight.Medium,
                     )
                 }

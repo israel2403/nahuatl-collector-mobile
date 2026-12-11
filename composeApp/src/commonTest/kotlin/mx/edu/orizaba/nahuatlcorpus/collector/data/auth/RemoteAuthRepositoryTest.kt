@@ -41,6 +41,51 @@ class RemoteAuthRepositoryTest {
     }
 
     @Test
+    fun specialistsCanRenewAndSwitchAccountsWithoutStartingContributorWork() = runTest {
+        val auth = repository(StandardTestDispatcher(testScheduler))
+        auth.login("ana@example.org", "correcta")
+        val contributor = backend.userId
+        auth.canUpload(contributor) shouldBe true
+        backend.roles = listOf("SPECIALIST", "CONTRIBUTOR")
+        auth.login("luis@example.org", "correcta")
+        val specialist = backend.secondUserId
+
+        auth.session.value?.profile shouldBe AccountProfile.SPECIALIST
+        auth.sessionStarts.value.keys shouldBe setOf(contributor)
+        auth.canUpload(specialist) shouldBe false
+        auth.contributorTokensFor(specialist).current() shouldBe Outcome.Failure(ApiFailure.Unauthenticated)
+        backend.roles = listOf("SPECIALIST")
+        backend.now += 20.minutes
+        auth.specialistTokensFor(specialist).current() shouldBe Outcome.Success("access-3")
+        auth.switchAccount(contributor) shouldBe true
+        auth.session.value?.profile shouldBe AccountProfile.CONTRIBUTOR
+        auth.switchAccount(specialist) shouldBe true
+        auth.session.value?.profile shouldBe AccountProfile.SPECIALIST
+    }
+
+    @Test
+    fun accountWithoutEitherRoleIsRejected() = runTest {
+        val auth = repository(StandardTestDispatcher(testScheduler))
+        backend.roles = listOf("ADMIN")
+        auth.login("ana@example.org", "correcta") shouldBe Outcome.Failure(ApiFailure.Forbidden(
+            mx.edu.orizaba.nahuatlcorpus.shared.jsonapi.ErrorCode.INSUFFICIENT_ROLE))
+        auth.session.value shouldBe null
+        auth.sessionStarts.value shouldBe emptyMap()
+    }
+
+    @Test
+    fun changingFromContributorToSpecialistOnRefreshStopsUploadCredentials() = runTest {
+        val auth = repository(StandardTestDispatcher(testScheduler))
+        auth.login("ana@example.org", "correcta")
+        backend.roles = listOf("SPECIALIST")
+        backend.now += 20.minutes
+        auth.contributorTokensFor(backend.userId).current() shouldBe Outcome.Failure(ApiFailure.Unauthenticated)
+        auth.canUpload(backend.userId) shouldBe false
+        auth.sessionStarts.value shouldBe emptyMap()
+        auth.session.value?.profile shouldBe AccountProfile.SPECIALIST
+    }
+
+    @Test
     fun wrongPasswordIsUnauthenticatedAndStoresNothing() = runTest {
         val auth = repository(StandardTestDispatcher(testScheduler))
 

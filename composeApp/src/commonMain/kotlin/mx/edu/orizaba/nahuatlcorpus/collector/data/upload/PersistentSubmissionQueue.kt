@@ -45,6 +45,7 @@ class PersistentSubmissionQueue(
     private val nowMs: () -> Long,
     private val hasSession: (String) -> Boolean,
     private val autoSend: (String) -> Boolean = { false },
+    private val canStartUploads: (String) -> Boolean = { true },
 ) : SubmissionQueue {
     private val lock = Mutex()
 
@@ -68,6 +69,7 @@ class PersistentSubmissionQueue(
             )
             target
         }
+        if (!canStartUploads(accountId)) return
         if (newState == SubmissionState.SAVED) scheduler.scheduleAnnounce(draft.contributionId)
         else scheduler.schedule(draft.contributionId)
     }
@@ -150,6 +152,7 @@ class PersistentSubmissionQueue(
 
     /** Schedules every unfinished contribution of [accountId]; called when its owner signs in or opens the app. */
     suspend fun resume(accountId: String) {
+        if (!canStartUploads(accountId)) return
         dao.pending(accountId).forEach(scheduler::schedule)
         dao.observe(accountId).first().filter { it.state == SubmissionState.SAVED.name && !it.announced }
             .forEach { scheduler.scheduleAnnounce(it.contributionId) }

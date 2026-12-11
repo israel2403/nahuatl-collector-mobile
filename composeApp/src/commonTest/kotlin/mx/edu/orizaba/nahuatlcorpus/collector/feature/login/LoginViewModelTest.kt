@@ -48,6 +48,30 @@ class LoginViewModelTest {
     }
 
     @Test
+    fun acceptsSpecialistOnlyAccountsAndRejectsAccountsWithoutEitherRole() = runTest {
+        Dispatchers.setMain(StandardTestDispatcher(testScheduler))
+        try {
+            for (role in listOf(Role.SPECIALIST, Role.ADMIN)) {
+                val session = Session("account", "Demo", "demo@example.invalid", setOf(role))
+                val auth = StubAuth(Outcome.Success(session))
+                val model = LoginViewModel(auth)
+                model.enterCredentials()
+                model.onIntent(LoginIntent.Submit)
+                runCurrent()
+                if (role == Role.SPECIALIST) {
+                    assertEquals(session, auth.session.value)
+                    assertNull(model.state.value.problem)
+                } else {
+                    assertNull(auth.session.value)
+                    assertEquals(LoginProblem.ContributorOnly, model.state.value.problem)
+                }
+            }
+        } finally {
+            Dispatchers.resetMain()
+        }
+    }
+
+    @Test
     fun offersStoredAccountsAndContinuesWithoutSubmittingCredentials() = runTest {
         Dispatchers.setMain(StandardTestDispatcher(testScheduler))
         try {

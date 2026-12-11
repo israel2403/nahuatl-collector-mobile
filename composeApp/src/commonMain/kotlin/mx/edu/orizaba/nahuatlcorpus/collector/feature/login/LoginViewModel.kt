@@ -11,7 +11,7 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import mx.edu.orizaba.nahuatlcorpus.collector.data.auth.AuthRepository
 import mx.edu.orizaba.nahuatlcorpus.collector.data.auth.Session
-import mx.edu.orizaba.nahuatlcorpus.shared.domain.Role
+import mx.edu.orizaba.nahuatlcorpus.collector.data.auth.profile
 import mx.edu.orizaba.nahuatlcorpus.shared.jsonapi.ApiFailure
 import mx.edu.orizaba.nahuatlcorpus.shared.jsonapi.ErrorCode
 import mx.edu.orizaba.nahuatlcorpus.shared.jsonapi.Outcome
@@ -67,7 +67,7 @@ class LoginViewModel(private val auth: AuthRepository) : ViewModel() {
     init {
         viewModelScope.launch {
             auth.accounts.collect { accounts ->
-                mutableState.update { it.copy(accounts = accounts.filter { account -> Role.CONTRIBUTOR in account.roles }) }
+                mutableState.update { it.copy(accounts = accounts.filter { account -> account.profile != null }) }
             }
         }
     }
@@ -99,7 +99,7 @@ class LoginViewModel(private val auth: AuthRepository) : ViewModel() {
         }
         authenticate {
             when (val result = auth.login(form.email.trim(), form.password)) {
-                is Outcome.Success -> if (Role.CONTRIBUTOR in result.value.roles) null else {
+                is Outcome.Success -> if (result.value.profile != null) null else {
                     auth.logout()
                     LoginProblem.ContributorOnly
                 }

@@ -7,8 +7,18 @@ import mx.edu.orizaba.nahuatlcorpus.shared.domain.Role
 import mx.edu.orizaba.nahuatlcorpus.shared.jsonapi.ApiFailure
 import mx.edu.orizaba.nahuatlcorpus.shared.jsonapi.Outcome
 
-/** The signed-in contributor (tokens stay inside the data layer, never in UI state). */
+/** The signed-in account (tokens stay inside the data layer, never in UI state). */
 data class Session(val accountId: String, val fullname: String, val email: String, val roles: Set<Role>)
+
+internal enum class AccountProfile { CONTRIBUTOR, SPECIALIST }
+
+internal fun Set<Role>.accountProfile(): AccountProfile? = when {
+    Role.SPECIALIST in this -> AccountProfile.SPECIALIST
+    Role.CONTRIBUTOR in this -> AccountProfile.CONTRIBUTOR
+    else -> null
+}
+
+internal val Session.profile: AccountProfile? get() = roles.accountProfile()
 
 /** Login state for the whole app. Implementation: identity-service sessions API + encrypted token storage. */
 interface AuthRepository {
