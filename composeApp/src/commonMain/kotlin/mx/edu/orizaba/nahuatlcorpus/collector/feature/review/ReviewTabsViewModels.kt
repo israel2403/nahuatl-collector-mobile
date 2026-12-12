@@ -25,11 +25,17 @@ internal data class ReviewListState(
     val query: String = "",
     val kind: ContributionKind? = null,
     val result: ReviewResult? = null,
+    val contributor: ContributorSummary? = null,
+    val contributors: List<ContributorSummary> = emptyList(),
+    val page: Int = 1,
+    val total: Int = 0,
+    val totalPages: Int = 0,
     val items: List<ReviewItem> = emptyList(),
     val loading: Boolean = true,
     val failure: ApiFailure? = null,
 ) {
     fun filter() = ReviewFilter(
+        contributor = contributor?.id,
         kind = kind,
         results = result?.let(::setOf) ?: if (mode == ReviewListMode.PENDING) pendingResults else validatedResults,
         query = query.trim().takeIf(String::isNotEmpty),
@@ -42,6 +48,10 @@ internal sealed interface ReviewListIntent {
     data class Kind(val kind: ContributionKind?) : ReviewListIntent
     data class Result(val result: ReviewResult?) : ReviewListIntent
     data class Open(val id: String) : ReviewListIntent
+    data class Contributor(val value: ContributorSummary?) : ReviewListIntent
+    data object Visit : ReviewListIntent
+    data object Previous : ReviewListIntent
+    data object Next : ReviewListIntent
     data object Refresh : ReviewListIntent
 }
 
@@ -51,46 +61,76 @@ internal class ReviewListViewModel(private val repository: ReviewRepository, mod
     private var request: Job? = null
     private var waitingForSearch = false
 
+    private var contributorRequest: Job? = null
+    private var targetPage = 1
+
     fun onIntent(intent: ReviewListIntent) {
         when (intent) {
             is ReviewListIntent.Search -> if (intent.text != state.value.query) {
                 mutable.update { it.copy(query = intent.text) }
-                refresh(debounce = true, replace = true)
+                refresh(page = 1, debounce = true, replace = true)
             }
             is ReviewListIntent.Kind -> if (state.value.mode == ReviewListMode.PENDING && intent.kind != state.value.kind) {
                 mutable.update { it.copy(kind = intent.kind) }
-                refresh(replace = true)
+                refresh(page = 1, replace = true)
             }
             is ReviewListIntent.Result -> {
                 val allowed = if (state.value.mode == ReviewListMode.PENDING) pendingResults else validatedResults
                 if ((intent.result == null || intent.result in allowed) && intent.result != state.value.result) {
                     mutable.update { it.copy(result = intent.result) }
-                    refresh(replace = true)
+                    refresh(page = 1, replace = true)
                 }
             }
+            is ReviewListIntent.Contributor -> if (intent.value?.id != state.value.contributor?.id) {
+                mutable.update { it.copy(contributor = intent.value) }
+                refresh(page = 1, replace = true)
+            }
+            ReviewListIntent.Visit -> {
+                contributorRequest?.cancel()
+                contributorRequest = viewModelScope.launch {
+                    val result = repository.contributors(null)
+                    currentCoroutineContext().ensureActive()
+                    val options = (result as? Outcome.Success)?.value.orEmpty()
+                        .sortedWith(compareBy(nullsLast()) { it.attributes.name?.lowercase() })
+                    mutable.update { it.copy(contributors = options) }
+                }
+            }
+            ReviewListIntent.Previous -> if (!state.value.loading && state.value.page > 1) refresh(state.value.page - 1)
+            ReviewListIntent.Next -> if (!state.value.loading && state.value.page < state.value.totalPages) refresh(state.value.page + 1)
             ReviewListIntent.Refresh -> refresh()
             is ReviewListIntent.Open -> Unit
         }
     }
 
-    private fun refresh(debounce: Boolean = false, replace: Boolean = false) {
+    private fun refresh(page: Int = targetPage, debounce: Boolean = false, replace: Boolean = false) {
         if (!replace && !waitingForSearch && request?.isActive == true) return
         val filter = state.value.filter()
         request?.cancel()
+        targetPage = page
         waitingForSearch = debounce
         mutable.update { it.copy(loading = true, failure = null) }
         request = viewModelScope.launch {
             if (debounce) delay(300)
             waitingForSearch = false
-            val result = repository.items(filter)
-            currentCoroutineContext().ensureActive()
-            when (result) {
-                is Outcome.Success -> mutable.update { current ->
-                    // A correction request ends the specialist's work on a record even with takes left undecided.
-                    val items = result.value.filter { it.canOpen }
-                    current.copy(items = items, loading = false)
+            var requested = page
+            while (true) {
+                val result = repository.itemsPage(filter, requested, 5)
+                currentCoroutineContext().ensureActive()
+                when (result) {
+                    is Outcome.Success -> {
+                        val data = result.value
+                        val last = data.totalPages.coerceAtLeast(1)
+                        if (requested > last) {
+                            requested = last
+                            targetPage = last
+                            continue
+                        }
+                        mutable.update { it.copy(items = data.items.filter(ReviewItem::canOpen), loading = false,
+                            page = data.number, total = data.total, totalPages = data.totalPages) }
+                    }
+                    is Outcome.Failure -> mutable.update { it.copy(loading = false, failure = result.error) }
                 }
-                is Outcome.Failure -> mutable.update { it.copy(loading = false, failure = result.error) }
+                break
             }
         }
     }

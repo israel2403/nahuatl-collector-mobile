@@ -67,7 +67,7 @@ internal class DemoReviewRepository : ReviewRepository {
     }.sortedWith(compareByDescending<ContributorSummary> { it.attributes.counts.pending + it.attributes.counts.inReview }
         .thenBy { it.attributes.name }))
 
-    override suspend fun items(filter: ReviewFilter) = Outcome.Success(records.value.filter { item ->
+    private fun filtered(filter: ReviewFilter) = records.value.filter { item ->
         val value = item.attributes
         (filter.contributor == null || filter.contributor == value.contributorId) &&
             (filter.category == null || filter.category == value.categoryCode) &&
@@ -82,7 +82,17 @@ internal class DemoReviewRepository : ReviewRepository {
             ReviewSort.COMPLETED_DESC -> items.sortedWith(compareBy(nullsLast(reverseOrder())) { it.attributes.completedAt })
             else -> items
         }
-    })
+    }
+
+    override suspend fun items(filter: ReviewFilter) = Outcome.Success(filtered(filter).take(500))
+
+    override suspend fun itemsPage(filter: ReviewFilter, page: Int, size: Int): Outcome<ReviewPage, ApiFailure> {
+        if (page < 1 || size !in 1..100) return Outcome.Failure(ApiFailure.Unexpected(400, ErrorCode.INVALID_VALUE))
+        val matches = filtered(filter)
+        val offset = ((page - 1L) * size).coerceAtMost(matches.size.toLong()).toInt()
+        return Outcome.Success(ReviewPage(matches.drop(offset).take(size), page, size, matches.size,
+            (matches.size + size - 1) / size))
+    }
 
     override suspend fun item(id: String) =
         records.value.firstOrNull { it.id == id }?.let { Outcome.Success(it) } ?: Outcome.Failure(ApiFailure.NotFound)

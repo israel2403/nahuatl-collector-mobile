@@ -70,6 +70,32 @@ class ReviewDetailScreenTest {
         compose.onNodeWithText("1 enviado · 0 sin enviar · 1 validado").assertExists()
     }
 
+    @Test
+    fun specialistPagerHidesForOnePageAndDisablesItsBoundaryButtons() {
+        val state = mutableStateOf(ReviewListState(ReviewListMode.PENDING, loading = false, total = 1, totalPages = 1))
+        compose.setContent { TepetlTheme { ReviewListScreen(state.value, rememberLazyListState()) {} } }
+        compose.onNodeWithText("Anterior").assertDoesNotExist()
+        compose.onNodeWithText("Siguiente").assertDoesNotExist()
+        compose.runOnIdle { state.value = state.value.copy(total = 6, totalPages = 2) }
+        compose.onNode(hasScrollToNodeAction()).performScrollToNode(hasText("Anterior"))
+        compose.onNodeWithText("Anterior").assertIsNotEnabled()
+        compose.onNodeWithText("Siguiente").assertIsEnabled()
+        compose.runOnIdle { state.value = state.value.copy(page = 2) }
+        compose.onNode(hasScrollToNodeAction()).performScrollToNode(hasText("Siguiente"))
+        compose.onNodeWithText("Siguiente").assertIsNotEnabled()
+    }
+
+    @Test
+    fun contributorDropdownPlacesAllBeforeNamedOptions() {
+        val state = ReviewListState(ReviewListMode.VALIDATED, loading = false,
+            contributors = listOf(ContributorSummary("ana", ContributorAttributes("Ana García"))))
+        compose.setContent { TepetlTheme { ReviewListScreen(state, rememberLazyListState()) {} } }
+        compose.onNodeWithText("Todos los colaboradores").performClick()
+        val options = compose.onAllNodes(hasClickAction() and (hasText("Todos los colaboradores") or hasText("Ana García")))
+        options.onLast().assertTextEquals("Ana García")
+        compose.onNodeWithText("Ana García").assertIsDisplayed()
+    }
+
     private fun state(verdict: TakeVerdict) = ReviewDetailState("specialist",
         ReviewItem("record", ReviewItemAttributes(
             publicCode = "REG-000016", contributorId = "owner", nahuatlText = "Tlētl", categoryCode = "naturaleza",

@@ -119,9 +119,12 @@ internal data class RecentReview(
 @Serializable
 internal data class ReviewStats(val goal: ReviewGoal, val counts: ReviewCounts, val recent: List<RecentReview>)
 
+internal data class ReviewPage(val items: List<ReviewItem>, val number: Int, val size: Int, val total: Int, val totalPages: Int)
+
 internal interface ReviewRepository {
     suspend fun contributors(q: String? = null): Outcome<List<ContributorSummary>, ApiFailure>
     suspend fun items(filter: ReviewFilter = ReviewFilter()): Outcome<List<ReviewItem>, ApiFailure>
+    suspend fun itemsPage(filter: ReviewFilter, page: Int, size: Int): Outcome<ReviewPage, ApiFailure>
     suspend fun item(id: String): Outcome<ReviewItem, ApiFailure>
     suspend fun giveVerdict(
         id: String, n: Int, verdict: TakeVerdict, reasonCategory: ReviewReason?, reason: String?, version: Int,

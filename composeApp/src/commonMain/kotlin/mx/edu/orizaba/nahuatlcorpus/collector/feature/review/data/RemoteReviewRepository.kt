@@ -26,7 +26,23 @@ internal class RemoteReviewRepository(private val api: AuthorizedApi, private va
         }
 
     override suspend fun items(filter: ReviewFilter): Outcome<List<ReviewItem>, ApiFailure> =
-        request(ApiRequest(HttpMethod.Get, path(ITEMS, Parameters.build {
+        request(itemsRequest(filter)) { it.jsonArray.map(::reviewItem) }
+
+    override suspend fun itemsPage(filter: ReviewFilter, page: Int, size: Int): Outcome<ReviewPage, ApiFailure> =
+        requestDocument(itemsRequest(filter, page, size)) { document ->
+            val meta = document.meta?.get("page") as? JsonObject ?: errorPage()
+            fun number(key: String): Int = (meta[key] as? JsonPrimitive)?.takeUnless { it.isString }?.intOrNull ?: errorPage()
+            val items = requireNotNull(document.data).jsonArray.map(::reviewItem)
+            val result = ReviewPage(items, number("number"), number("size"), number("total"), number("totalPages"))
+            require(page >= 1 && size in 1..100 && result.number == page && result.size == size && result.total >= 0)
+            require(result.totalPages.toLong() == (result.total.toLong() + size - 1) / size)
+            result
+        }
+
+    private fun errorPage(): Nothing = throw IllegalArgumentException("Invalid page metadata")
+
+    private fun itemsRequest(filter: ReviewFilter, page: Int? = null, size: Int? = null) =
+        ApiRequest(HttpMethod.Get, path(ITEMS, Parameters.build {
             filter.contributor?.let { append("filter[contributor]", it) }
             filter.category?.let { append("filter[category]", it) }
             filter.kind?.let { append("filter[kind]", it.name) }
@@ -34,7 +50,11 @@ internal class RemoteReviewRepository(private val api: AuthorizedApi, private va
             if (results.isNotEmpty()) append("filter[result]", results.joinToString(",") { it.name })
             filter.query?.trim()?.takeIf(String::isNotEmpty)?.let { append("filter[q]", it) }
             filter.sort?.let { append("sort", it.wire) }
-        }))) { it.jsonArray.map(::reviewItem) }
+            if (page != null && size != null) {
+                append("page[number]", page.toString())
+                append("page[size]", size.toString())
+            }
+        }))
 
     override suspend fun item(id: String): Outcome<ReviewItem, ApiFailure> {
         val resource = resourcePath(id) ?: return Outcome.Failure(ApiFailure.NotFound)
@@ -91,10 +111,13 @@ internal class RemoteReviewRepository(private val api: AuthorizedApi, private va
     }
 
     private suspend fun <T> request(request: ApiRequest, parse: (JsonElement) -> T): Outcome<T, ApiFailure> =
+        requestDocument(request) { parse(requireNotNull(it.data)) }
+
+    private suspend fun <T> requestDocument(request: ApiRequest, parse: (JsonApiDocument) -> T): Outcome<T, ApiFailure> =
         when (val response = api.send(request, expectedAccountId = accountId)) {
             is Outcome.Failure -> response
             is Outcome.Success -> try {
-                Outcome.Success(parse(requireNotNull(response.value.document?.data)))
+                Outcome.Success(parse(requireNotNull(response.value.document)))
             } catch (_: SerializationException) {
                 Outcome.Failure(ApiFailure.Unexpected(response.value.status, null))
             } catch (_: IllegalArgumentException) {
