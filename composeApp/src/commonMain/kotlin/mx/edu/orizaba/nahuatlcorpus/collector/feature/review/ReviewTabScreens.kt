@@ -3,6 +3,10 @@ package mx.edu.orizaba.nahuatlcorpus.collector.feature.review
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
@@ -82,7 +86,7 @@ internal fun ReviewListScreen(state: ReviewListState, scroll: LazyListState, onI
                     Panel { Text(stringResource(if (pending) Res.string.specialist_empty_pending else Res.string.specialist_empty_validated)) }
                 }
             }
-            if (!state.loading || state.items.isNotEmpty()) item {
+            if (state.items.isNotEmpty()) item {
                 Text(pluralStringResource(Res.plurals.specialist_record_total, state.total, state.total),
                     style = MaterialTheme.typography.labelLarge)
             }
@@ -107,6 +111,11 @@ internal fun ReviewListScreen(state: ReviewListState, scroll: LazyListState, onI
     }
 }
 
+/**
+ * Contributor filter that can be typed into: the list narrows as the specialist writes (accents and case
+ * ignored), so it stays usable with many contributors. Leaving the field without picking restores the
+ * current selection.
+ */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun ContributorFilter(
@@ -114,33 +123,75 @@ private fun ContributorFilter(
     contributors: List<ContributorSummary>,
     onSelect: (ContributorSummary?) -> Unit,
 ) {
-    var expanded by remember { mutableStateOf(false) }
     val all = stringResource(Res.string.specialist_all_contributors)
-    ExposedDropdownMenuBox(expanded = expanded, onExpandedChange = { expanded = it }) {
+    val selectedName = selected?.let { contributorName(it.attributes.name) }
+    var expanded by remember { mutableStateOf(false) }
+    var query by remember(selected?.id) { mutableStateOf(selectedName.orEmpty()) }
+    val focus = LocalFocusManager.current
+    val names = contributors.map { it to contributorName(it.attributes.name) }
+    // Typing narrows the list; showing the current selection's name must not hide the others.
+    val matches = if (query == selectedName.orEmpty()) names else names.filter { (_, name) -> matchesName(name, query) }
+    fun close() {
+        expanded = false
+        query = selectedName.orEmpty()
+        focus.clearFocus()
+    }
+    fun pick(contributor: ContributorSummary?) {
+        expanded = false
+        query = names.firstOrNull { it.first.id == contributor?.id }?.second.orEmpty()
+        focus.clearFocus()
+        if (contributor?.id != selected?.id) onSelect(contributor)
+    }
+    ExposedDropdownMenuBox(expanded = expanded, onExpandedChange = { if (it) expanded = true else close() }) {
         OutlinedTextField(
-            value = if (selected == null) all else contributorName(selected.attributes.name),
-            onValueChange = {},
-            readOnly = true,
+            value = query,
+            onValueChange = {
+                query = it
+                expanded = true
+            },
             singleLine = true,
             label = { Text(stringResource(Res.string.contributor_role)) },
-            trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded) },
-            modifier = Modifier.fillMaxWidth().menuAnchor(ExposedDropdownMenuAnchorType.PrimaryNotEditable),
+            placeholder = { Text(if (expanded) stringResource(Res.string.specialist_contributor_search_hint) else all) },
+            leadingIcon = { Icon(painterResource(Res.drawable.ms_search), contentDescription = null) },
+            trailingIcon = {
+                if (selected != null || query.isNotEmpty()) {
+                    IconButton(onClick = { pick(null) }) {
+                        Icon(painterResource(Res.drawable.ms_close), stringResource(Res.string.specialist_contributor_clear))
+                    }
+                } else {
+                    ExposedDropdownMenuDefaults.TrailingIcon(expanded)
+                }
+            },
+            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+            keyboardActions = KeyboardActions(onSearch = { matches.singleOrNull()?.let { pick(it.first) } }),
+            modifier = Modifier.fillMaxWidth().menuAnchor(ExposedDropdownMenuAnchorType.PrimaryEditable),
             shape = MaterialTheme.shapes.small,
         )
-        ExposedDropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
-            DropdownMenuItem(text = { Text(all) }, onClick = {
-                expanded = false
-                onSelect(null)
-            })
-            contributors.forEach { contributor ->
-                DropdownMenuItem(text = { Text(contributorName(contributor.attributes.name)) }, onClick = {
-                    expanded = false
-                    onSelect(contributor)
-                })
+        ExposedDropdownMenu(expanded = expanded, onDismissRequest = { close() }) {
+            DropdownMenuItem(text = { Text(all) }, onClick = { pick(null) })
+            matches.forEach { (contributor, name) ->
+                DropdownMenuItem(text = { Text(name) }, onClick = { pick(contributor) })
+            }
+            if (matches.isEmpty()) {
+                DropdownMenuItem(text = { Text(stringResource(Res.string.specialist_contributor_no_match)) }, onClick = {}, enabled = false)
             }
         }
     }
 }
+
+/** Case- and accent-insensitive "contains", so "lopez" finds "López". */
+internal fun matchesName(name: String, query: String): Boolean {
+    val wanted = query.searchKey()
+    return wanted.isEmpty() || wanted in name.searchKey()
+}
+
+private fun String.searchKey(): String = trim().lowercase().map { ACCENTS[it] ?: it }.joinToString("")
+
+private val ACCENTS = mapOf(
+    'á' to 'a', 'à' to 'a', 'ä' to 'a', 'â' to 'a', 'é' to 'e', 'è' to 'e', 'ë' to 'e', 'ê' to 'e',
+    'í' to 'i', 'ì' to 'i', 'ï' to 'i', 'î' to 'i', 'ó' to 'o', 'ò' to 'o', 'ö' to 'o', 'ô' to 'o',
+    'ú' to 'u', 'ù' to 'u', 'ü' to 'u', 'û' to 'u', 'ñ' to 'n',
+)
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
