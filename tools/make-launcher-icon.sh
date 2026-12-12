@@ -11,7 +11,11 @@ while read -r density canvas width; do
     foreground="$destination/ic_launcher_foreground.png"
     magick "$logo" -resize "${width}x${width}" -background none -gravity center \
         -extent "${canvas}x${canvas}" -strip "PNG32:$foreground"
-    magick "$foreground" -channel RGB -evaluate set 0 +channel -strip \
+    # Themed icon: keep only the darker greens, so the glyph's lines and the mountain's ridges stay
+    # visible instead of becoming one solid silhouette (their light interiors are opaque in the logo).
+    magick "$foreground" \( +clone -alpha extract \) \
+        \( "$foreground" -alpha off -colorspace gray -negate -level 25%,45% \) \
+        -delete 0 -compose multiply -composite -background black -alpha shape -strip \
         "PNG32:$destination/ic_launcher_monochrome.png"
 done <<'SIZES'
 mdpi 108 62
