@@ -7,6 +7,7 @@ import androidx.compose.ui.test.junit4.v2.createComposeRule
 import mx.edu.orizaba.nahuatlcorpus.collector.core.theme.TepetlTheme
 import mx.edu.orizaba.nahuatlcorpus.collector.feature.review.*
 import mx.edu.orizaba.nahuatlcorpus.collector.feature.review.data.*
+import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -90,10 +91,37 @@ class ReviewDetailScreenTest {
         val state = ReviewListState(ReviewListMode.VALIDATED, loading = false,
             contributors = listOf(ContributorSummary("ana", ContributorAttributes("Ana García"))))
         compose.setContent { TepetlTheme { ReviewListScreen(state, rememberLazyListState()) {} } }
-        compose.onNodeWithText("Todos los colaboradores").performClick()
+        compose.onNode(hasSetTextAction() and hasText("Colaborador")).performClick()
         val options = compose.onAllNodes(hasClickAction() and (hasText("Todos los colaboradores") or hasText("Ana García")))
         options.onLast().assertTextEquals("Ana García")
         compose.onNodeWithText("Ana García").assertIsDisplayed()
+    }
+
+    @Test
+    fun typingNarrowsTheContributorsAndPickingOneFilters() {
+        val contributors = listOf(
+            ContributorSummary("ana", ContributorAttributes("Ana García")),
+            ContributorSummary("ariel", ContributorAttributes("Ariel López Rodríguez")),
+            ContributorSummary("israel", ContributorAttributes("Israel Huerta")),
+        )
+        val state = ReviewListState(ReviewListMode.VALIDATED, loading = false, contributors = contributors)
+        val intents = mutableListOf<ReviewListIntent>()
+        compose.setContent { TepetlTheme { ReviewListScreen(state, rememberLazyListState()) { intents += it } } }
+        compose.onNode(hasSetTextAction() and hasText("Colaborador")).performTextInput("lopez")
+        compose.onNodeWithText("Ariel López Rodríguez").assertIsDisplayed()
+        compose.onNodeWithText("Israel Huerta").assertDoesNotExist()
+        compose.onNodeWithText("Ana García").assertDoesNotExist()
+        compose.onNodeWithText("Ariel López Rodríguez").performClick()
+        compose.runOnIdle { assertEquals(ReviewListIntent.Contributor(contributors[1]), intents.last()) }
+    }
+
+    @Test
+    fun typingANameThatMatchesNobodySaysSo() {
+        val state = ReviewListState(ReviewListMode.PENDING, loading = false,
+            contributors = listOf(ContributorSummary("ana", ContributorAttributes("Ana García"))))
+        compose.setContent { TepetlTheme { ReviewListScreen(state, rememberLazyListState()) {} } }
+        compose.onNode(hasSetTextAction() and hasText("Colaborador")).performTextInput("zz")
+        compose.onNodeWithText("Sin coincidencias").assertIsDisplayed().assertIsNotEnabled()
     }
 
     private fun state(verdict: TakeVerdict) = ReviewDetailState("specialist",
