@@ -166,6 +166,52 @@ class ReviewWorkflowTest {
     }
 
     @Test
+    fun pagingResetsForFiltersAndRecoversWhenTheLastPageDisappears() = withMain { store ->
+        for (mode in ReviewListMode.entries) {
+            val repo = FakeReviews(sample)
+            repo.rows = List(11) { sample.copy(id = "record-$it") }
+            repo.failContributors = true
+            val model = ReviewListViewModel(repo, mode).store(store, mode.name)
+            fun intent(intent: ReviewListIntent) {
+                model.onIntent(intent)
+                advanceUntilIdle()
+            }
+            intent(ReviewListIntent.Visit)
+            intent(ReviewListIntent.Refresh)
+            assertTrue(model.state.value.contributors.isEmpty())
+            assertEquals(5, model.state.value.items.size)
+            assertEquals(11, model.state.value.total)
+            intent(ReviewListIntent.Previous)
+            assertEquals(listOf(1), repo.pages)
+            intent(ReviewListIntent.Next)
+            intent(ReviewListIntent.Refresh)
+            assertEquals(listOf(1, 2, 2), repo.pages)
+            intent(ReviewListIntent.Next)
+            intent(ReviewListIntent.Next)
+            assertEquals(3, model.state.value.page)
+            assertEquals(4, repo.pages.size)
+            repo.rows = repo.rows.take(6)
+            intent(ReviewListIntent.Refresh)
+            assertEquals(listOf(3, 2), repo.pages.takeLast(2))
+            assertEquals(2, model.state.value.page)
+            intent(ReviewListIntent.Previous)
+            assertEquals(1, model.state.value.page)
+            intent(ReviewListIntent.Next)
+            intent(ReviewListIntent.Contributor(ContributorSummary("owner", ContributorAttributes("Ana"))))
+            assertEquals("owner", repo.filter?.contributor)
+            assertEquals(1, model.state.value.page)
+            intent(ReviewListIntent.Next)
+            intent(ReviewListIntent.Search("atl"))
+            assertEquals(1, model.state.value.page)
+            assertEquals("atl", repo.filter?.query)
+            intent(ReviewListIntent.Next)
+            if (mode == ReviewListMode.PENDING) intent(ReviewListIntent.Kind(ContributionKind.WORD))
+            else intent(ReviewListIntent.Result(ReviewResult.COMPLETE))
+            assertEquals(1, model.state.value.page)
+        }
+    }
+
+    @Test
     fun homeUsesTheServerGoalAndKeepsItsSnapshotDuringARefreshFailure() = withMain { store ->
         val repo = FakeReviews(sample)
         val model = SpecialistHomeViewModel("  Ana López  ", repo).store(store)
@@ -197,6 +243,8 @@ class ReviewWorkflowTest {
         var calls = 0
         var lastVersion: Int? = null
         var rows = listOf(record)
+        var failContributors = false
+        val pages = mutableListOf<Int>()
         var filter: ReviewFilter? = null
         var failStats = false
         var respond: suspend () -> Outcome<ReviewItem, ApiFailure> = { Outcome.Success(record) }
@@ -209,6 +257,17 @@ class ReviewWorkflowTest {
         override suspend fun items(filter: ReviewFilter): Outcome<List<ReviewItem>, ApiFailure> {
             this.filter = filter
             return Outcome.Success(rows)
+        }
+
+        override suspend fun contributors(q: String?): Outcome<List<ContributorSummary>, ApiFailure> =
+            if (failContributors) Outcome.Failure(ApiFailure.Transient("offline")) else Outcome.Success(emptyList())
+
+        override suspend fun itemsPage(filter: ReviewFilter, page: Int, size: Int): Outcome<ReviewPage, ApiFailure> {
+            assertEquals(5, size)
+            this.filter = filter
+            pages += page
+            return Outcome.Success(ReviewPage(rows.drop((page - 1) * size).take(size), page, size, rows.size,
+                (rows.size + size - 1) / size))
         }
 
         override suspend fun stats(): Outcome<ReviewStats, ApiFailure> =

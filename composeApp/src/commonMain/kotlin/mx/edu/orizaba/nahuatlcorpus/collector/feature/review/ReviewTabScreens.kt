@@ -9,7 +9,8 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.material3.*
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
-import androidx.compose.runtime.Composable
+import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
@@ -18,12 +19,20 @@ import mx.edu.orizaba.nahuatlcorpus.collector.core.theme.TepetlColors
 import mx.edu.orizaba.nahuatlcorpus.collector.feature.review.data.*
 import mx.edu.orizaba.nahuatlcorpus.collector.generated.resources.*
 import mx.edu.orizaba.nahuatlcorpus.shared.domain.ContributionKind
+import org.jetbrains.compose.resources.pluralStringResource
 import org.jetbrains.compose.resources.painterResource
 import org.jetbrains.compose.resources.stringResource
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun ReviewListScreen(state: ReviewListState, scroll: LazyListState, onIntent: (ReviewListIntent) -> Unit) {
+    var lastPage by rememberSaveable { mutableStateOf(state.page) }
+    LaunchedEffect(state.page) {
+        if (lastPage != state.page) {
+            scroll.scrollToItem(0)
+            lastPage = state.page
+        }
+    }
     val pending = state.mode == ReviewListMode.PENDING
     val refresh = { onIntent(ReviewListIntent.Refresh) }
     PullToRefreshBox(isRefreshing = state.loading && state.items.isNotEmpty(), onRefresh = refresh) {
@@ -33,6 +42,7 @@ internal fun ReviewListScreen(state: ReviewListState, scroll: LazyListState, onI
                 FormInput(state.query, { onIntent(ReviewListIntent.Search(it)) }, stringResource(Res.string.specialist_record_search),
                     icon = Res.drawable.ms_search, fill = TepetlColors.surfaceContainerLowest, login = true)
             }
+            item { ContributorFilter(state.contributor, state.contributors) { onIntent(ReviewListIntent.Contributor(it)) } }
             item {
                 Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).selectableGroup(),
                     horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -72,8 +82,61 @@ internal fun ReviewListScreen(state: ReviewListState, scroll: LazyListState, onI
                     Panel { Text(stringResource(if (pending) Res.string.specialist_empty_pending else Res.string.specialist_empty_validated)) }
                 }
             }
+            if (!state.loading || state.items.isNotEmpty()) item {
+                Text(pluralStringResource(Res.plurals.specialist_record_total, state.total, state.total),
+                    style = MaterialTheme.typography.labelLarge)
+            }
             items(state.items, key = { it.id }) { item ->
                 ReviewRecordCard(item, showContributor = true) { onIntent(ReviewListIntent.Open(item.id)) }
+            }
+            if (state.totalPages > 1) item {
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween) {
+                    TextButton(onClick = { onIntent(ReviewListIntent.Previous) }, enabled = !state.loading && state.page > 1) {
+                        Text(stringResource(Res.string.specialist_previous_page))
+                    }
+                    Text(stringResource(Res.string.specialist_page, state.page, state.totalPages),
+                        style = MaterialTheme.typography.labelMedium)
+                    TextButton(onClick = { onIntent(ReviewListIntent.Next) },
+                        enabled = !state.loading && state.page < state.totalPages) {
+                        Text(stringResource(Res.string.specialist_next_page))
+                    }
+                }
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun ContributorFilter(
+    selected: ContributorSummary?,
+    contributors: List<ContributorSummary>,
+    onSelect: (ContributorSummary?) -> Unit,
+) {
+    var expanded by remember { mutableStateOf(false) }
+    val all = stringResource(Res.string.specialist_all_contributors)
+    ExposedDropdownMenuBox(expanded = expanded, onExpandedChange = { expanded = it }) {
+        OutlinedTextField(
+            value = if (selected == null) all else contributorName(selected.attributes.name),
+            onValueChange = {},
+            readOnly = true,
+            singleLine = true,
+            label = { Text(stringResource(Res.string.contributor_role)) },
+            trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded) },
+            modifier = Modifier.fillMaxWidth().menuAnchor(ExposedDropdownMenuAnchorType.PrimaryNotEditable),
+            shape = MaterialTheme.shapes.small,
+        )
+        ExposedDropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
+            DropdownMenuItem(text = { Text(all) }, onClick = {
+                expanded = false
+                onSelect(null)
+            })
+            contributors.forEach { contributor ->
+                DropdownMenuItem(text = { Text(contributorName(contributor.attributes.name)) }, onClick = {
+                    expanded = false
+                    onSelect(contributor)
+                })
             }
         }
     }

@@ -127,6 +127,32 @@ class RemoteReviewRepositoryTest {
         }
     }
 
+    @Test
+    fun sendsPagingWithFiltersAndRejectsMissingOrMalformedMetadata() = runTest {
+        var body = """{"data":[$item],"meta":{"page":{"number":2,"size":5,"total":23,"totalPages":5}}}"""
+        HttpClient(MockEngine { request ->
+            val params = request.url.parameters
+            assertEquals("2", params["page[number]"])
+            assertEquals("5", params["page[size]"])
+            assertEquals("ana", params["filter[contributor]"])
+            assertEquals("atl", params["filter[q]"])
+            assertEquals("PENDING", params["filter[result]"])
+            assertEquals("submittedAt", params["sort"])
+            respond(body)
+        }).use { client ->
+            val repo = repository(client)
+            val filter = ReviewFilter(contributor = "ana", query = "atl", results = setOf(ReviewResult.PENDING),
+                sort = ReviewSort.SUBMITTED)
+            val page = requireNotNull(repo.itemsPage(filter, 2, 5).getOrNull())
+            assertEquals(ReviewPage(page.items, 2, 5, 23, 5), page)
+            assertEquals(1, page.items.size)
+            body = """{"data":[]}"""
+            assertEquals(Outcome.Failure(ApiFailure.Unexpected(200, null)), repo.itemsPage(filter, 2, 5))
+            body = """{"data":[],"meta":{"page":{"number":"2","size":5,"total":23,"totalPages":5}}}"""
+            assertEquals(Outcome.Failure(ApiFailure.Unexpected(200, null)), repo.itemsPage(filter, 2, 5))
+        }
+    }
+
     private fun repository(client: HttpClient): ReviewRepository {
         val tokens = object : AccessTokens {
             override val accountId = "specialist"

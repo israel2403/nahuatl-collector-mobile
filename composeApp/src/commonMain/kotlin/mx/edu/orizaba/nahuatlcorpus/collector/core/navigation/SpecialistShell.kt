@@ -98,6 +98,7 @@ internal fun SpecialistShell(
             }
             for ((tab, model) in listOf(SpecialistTab.PENDING to pending, SpecialistTab.VALIDATED to validated)) composable(tab.name) {
                 val state by model.state.collectAsStateWithLifecycle()
+                LaunchedEffect(model) { model.onIntent(ReviewListIntent.Visit) }
                 LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { model.onIntent(ReviewListIntent.Refresh) }
                 ReviewListScreen(state, rememberLazyListState()) { intent ->
                     when (intent) {

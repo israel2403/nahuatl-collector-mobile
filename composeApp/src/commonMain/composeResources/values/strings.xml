@@ -365,4 +365,12 @@
     <string name="specialist_updated_after_conflict">Otro especialista ya revisó este registro; se actualizó la información.</string>
     <string name="specialist_record_not_sent">Este registro aún no se ha enviado.</string>
     <string name="specialist_pause_take">Pausar toma %1$d</string>
+    <string name="specialist_all_contributors">Todos los colaboradores</string>
+    <string name="specialist_previous_page">Anterior</string>
+    <string name="specialist_next_page">Siguiente</string>
+    <string name="specialist_page">Página %1$d de %2$d</string>
+    <plurals name="specialist_record_total">
+        <item quantity="one">%1$d registro</item>
+        <item quantity="other">%1$d registros</item>
+    </plurals>
 </resources>
