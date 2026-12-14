@@ -8,22 +8,28 @@ import androidx.compose.ui.Modifier
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.navigation.NavDestination.Companion.hasRoute
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.toRoute
+import kotlinx.coroutines.launch
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import mx.edu.orizaba.nahuatlcorpus.collector.core.components.*
 import mx.edu.orizaba.nahuatlcorpus.collector.core.theme.TepetlColors
 import mx.edu.orizaba.nahuatlcorpus.collector.data.auth.Session
+import mx.edu.orizaba.nahuatlcorpus.collector.feature.notifications.*
 import mx.edu.orizaba.nahuatlcorpus.collector.feature.profile.*
 import mx.edu.orizaba.nahuatlcorpus.collector.feature.review.*
+import mx.edu.orizaba.nahuatlcorpus.collector.feature.review.data.ReviewRepository
 import mx.edu.orizaba.nahuatlcorpus.collector.feature.review.data.ReviewResult
 import mx.edu.orizaba.nahuatlcorpus.collector.generated.resources.*
 import org.jetbrains.compose.resources.DrawableResource
 import org.jetbrains.compose.resources.StringResource
+import mx.edu.orizaba.nahuatlcorpus.shared.jsonapi.Outcome
+import org.koin.compose.koinInject
 import org.koin.compose.viewmodel.koinViewModel
 import org.koin.core.parameter.parametersOf
 
@@ -56,6 +62,13 @@ internal fun SpecialistShell(
     val pending = koinViewModel<ReviewListViewModel>(key = "pending", parameters = { parametersOf(session.accountId, ReviewListMode.PENDING) })
     val validated = koinViewModel<ReviewListViewModel>(key = "validated", parameters = { parametersOf(session.accountId, ReviewListMode.VALIDATED) })
     val contributors = koinViewModel<ContributorsViewModel>(parameters = { parametersOf(session.accountId) })
+    val notifications = koinViewModel<NotificationsViewModel>(parameters = { parametersOf(session.accountId) })
+    val notificationState by notifications.state.collectAsStateWithLifecycle()
+    val inInbox = entry?.destination?.hasRoute<NotificationsDestination>() == true
+    val review = koinInject<ReviewRepository> { parametersOf(session.accountId) }
+    val scope = rememberCoroutineScope()
+    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { notifications.onIntent(NotificationsIntent.Foreground) }
+    LifecycleEventEffect(Lifecycle.Event.ON_PAUSE) { notifications.onIntent(NotificationsIntent.Background) }
 
     fun select(tab: SpecialistTab) {
         if (nav.currentDestination?.route == tab.name) return
@@ -70,7 +83,12 @@ internal fun SpecialistShell(
         modifier = Modifier.windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal + WindowInsetsSides.Top)),
         containerColor = TepetlColors.surface,
         contentWindowInsets = WindowInsets(0),
-        bottomBar = { if (current != null) BottomBar(SpecialistTab.entries, current, ::select) },
+        topBar = {
+            if (current != null && !inInbox) ShellTopBar(notificationState.unread) {
+                nav.navigate(NotificationsDestination) { launchSingleTop = true }
+            }
+        },
+        bottomBar = { if (current != null && !inInbox) BottomBar(SpecialistTab.entries, current, ::select) },
     ) { padding ->
         NavHost(nav, startDestination = SpecialistTab.HOME.name, modifier = Modifier.padding(padding)) {
             composable(SpecialistTab.HOME.name) {
@@ -151,6 +169,26 @@ internal fun SpecialistShell(
                     model.onIntent(intent)
                     if (intent == ProfileIntent.AddAccount) onAddAccount()
                 }
+            }
+            composable<NotificationsDestination> {
+                LaunchedEffect(notifications) { notifications.onIntent(NotificationsIntent.Visit) }
+                LaunchedEffect(notifications) {
+                    notifications.effects.collect { link ->
+                        when (link) {
+                            NotificationLink.Home -> {
+                                nav.popBackStack()
+                                select(SpecialistTab.HOME)
+                            }
+                            is NotificationLink.Record -> scope.launch {
+                                if (review.item(link.id) is Outcome.Success) {
+                                    nav.navigate(ReviewDestination(link.id)) { launchSingleTop = true }
+                                }
+                            }
+                        }
+                    }
+                }
+                NotificationsScreen(notificationState, rememberLazyListState(),
+                    onBack = { nav.popBackStack() }, onIntent = notifications::onIntent)
             }
         }
         back {

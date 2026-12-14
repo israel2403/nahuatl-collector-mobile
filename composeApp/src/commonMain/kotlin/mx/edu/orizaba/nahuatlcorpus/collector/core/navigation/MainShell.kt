@@ -11,6 +11,8 @@ import androidx.navigation.NavDestination.Companion.hasRoute
 import androidx.navigation.toRoute
 import kotlinx.serialization.Serializable
 import androidx.compose.ui.Modifier
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
@@ -19,9 +21,11 @@ import androidx.navigation.compose.rememberNavController
 import kotlinx.coroutines.launch
 import mx.edu.orizaba.nahuatlcorpus.collector.core.components.BottomBar
 import mx.edu.orizaba.nahuatlcorpus.collector.core.components.MainTab
+import mx.edu.orizaba.nahuatlcorpus.collector.core.components.ShellTopBar
 import mx.edu.orizaba.nahuatlcorpus.collector.core.theme.TepetlColors
 import mx.edu.orizaba.nahuatlcorpus.collector.data.auth.Session
 import mx.edu.orizaba.nahuatlcorpus.collector.feature.home.*
+import mx.edu.orizaba.nahuatlcorpus.collector.feature.notifications.*
 import mx.edu.orizaba.nahuatlcorpus.collector.feature.profile.*
 import mx.edu.orizaba.nahuatlcorpus.collector.feature.records.*
 import mx.edu.orizaba.nahuatlcorpus.collector.feature.sync.*
@@ -32,6 +36,10 @@ import org.koin.core.parameter.parametersOf
 
 @Serializable
 private data class RecordDetailDestination(val contributionId: String)
+
+/** The inbox, opened from the bell of either shell. */
+@Serializable
+internal data object NotificationsDestination
 
 @Composable
 internal fun MainShell(
@@ -45,8 +53,13 @@ internal fun MainShell(
     val entry by nav.currentBackStackEntryAsState()
     val current = MainTab.entries.firstOrNull { it.name == entry?.destination?.route } ?: MainTab.HOME
     val inDetail = entry?.destination?.hasRoute<RecordDetailDestination>() == true
+    val inInbox = entry?.destination?.hasRoute<NotificationsDestination>() == true
     val records = koinViewModel<RecordsViewModel>(parameters = { parametersOf(session.accountId) })
     val sync = koinViewModel<SyncViewModel>(parameters = { parametersOf(session.accountId) })
+    val notifications = koinViewModel<NotificationsViewModel>(parameters = { parametersOf(session.accountId) })
+    val notificationState by notifications.state.collectAsStateWithLifecycle()
+    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { notifications.onIntent(NotificationsIntent.Foreground) }
+    LifecycleEventEffect(Lifecycle.Event.ON_PAUSE) { notifications.onIntent(NotificationsIntent.Background) }
     var focusId by rememberSaveable { mutableStateOf<String?>(null) }
     val scrolls = listOf(rememberLazyListState(), rememberLazyListState(), rememberLazyListState(), rememberLazyListState())
     val scope = rememberCoroutineScope()
@@ -75,7 +88,12 @@ internal fun MainShell(
         modifier = Modifier.windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal + WindowInsetsSides.Top)),
         containerColor = TepetlColors.surface,
         contentWindowInsets = WindowInsets(0),
-        bottomBar = { if (!inDetail) BottomBar(current, ::select) },
+        topBar = {
+            if (!inDetail && !inInbox) ShellTopBar(notificationState.unread) {
+                nav.navigate(NotificationsDestination) { launchSingleTop = true }
+            }
+        },
+        bottomBar = { if (!inDetail && !inInbox) BottomBar(current, ::select) },
         snackbarHost = { SnackbarHost(snackbar) },
     ) { padding ->
         NavHost(nav, startDestination = MainTab.HOME.name, modifier = Modifier.padding(padding)) {
@@ -150,11 +168,31 @@ internal fun MainShell(
                     if (intent == ProfileIntent.AddAccount) onAddAccount()
                 }
             }
+            composable<NotificationsDestination> {
+                LaunchedEffect(notifications) { notifications.onIntent(NotificationsIntent.Visit) }
+                LaunchedEffect(notifications) {
+                    notifications.effects.collect { link ->
+                        when (link) {
+                            NotificationLink.Home -> {
+                                nav.popBackStack()
+                                select(MainTab.HOME)
+                            }
+                            is NotificationLink.Record ->
+                                if (records.state.value.items.any { it.contributionId == link.id }) {
+                                    nav.navigate(RecordDetailDestination(link.id)) { launchSingleTop = true }
+                                }
+                        }
+                    }
+                }
+                NotificationsScreen(notificationState, rememberLazyListState(),
+                    onBack = { nav.popBackStack() }, onIntent = notifications::onIntent)
+            }
         }
         // Own tab back navigation in the same content as the nested NavHost so it saves the outgoing tab.
         back {
             when {
                 nav.currentDestination?.hasRoute<RecordDetailDestination>() == true -> nav.popBackStack()
+                nav.currentDestination?.hasRoute<NotificationsDestination>() == true -> nav.popBackStack()
                 nav.currentDestination?.route == MainTab.HOME.name -> onExit()
                 else -> select(MainTab.HOME)
             }

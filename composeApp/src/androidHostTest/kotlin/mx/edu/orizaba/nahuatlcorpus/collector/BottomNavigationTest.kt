@@ -22,6 +22,8 @@ import mx.edu.orizaba.nahuatlcorpus.collector.feature.review.data.ReviewReposito
 import mx.edu.orizaba.nahuatlcorpus.collector.feature.review.data.ReviewAudio
 import mx.edu.orizaba.nahuatlcorpus.shared.jsonapi.ApiFailure
 import mx.edu.orizaba.nahuatlcorpus.collector.feature.review.data.DemoReviewRepository
+import mx.edu.orizaba.nahuatlcorpus.collector.feature.notifications.data.DemoNotificationRepository
+import mx.edu.orizaba.nahuatlcorpus.collector.feature.notifications.data.NotificationRepository
 import mx.edu.orizaba.nahuatlcorpus.collector.data.draft.*
 import mx.edu.orizaba.nahuatlcorpus.collector.data.upload.*
 import mx.edu.orizaba.nahuatlcorpus.collector.feature.profile.AppVersion
@@ -76,6 +78,28 @@ class BottomNavigationTest {
         tab("Inicio").assertIsSelected()
         tab("Registros").performClick()
         compose.onNodeWithText("Frase").assertIsSelected()
+    }
+
+    @Test
+    fun bellOpensTheInboxAndBackReturnsToTheTab() {
+        mount()
+        compose.onNodeWithContentDescription("Abrir notificaciones").performClick()
+        compose.onNodeWithText("Notificaciones").assertExists()
+        compose.onNodeWithText("Corrección solicitada").performScrollTo().assertExists()
+        compose.onNodeWithText("Nueva").assertExists()
+        compose.onAllNodes(tabRole).assertCountEquals(0)
+        compose.runOnIdle { requireNotNull(dispatchBack).invoke() }
+        tab("Inicio").assertIsSelected()
+    }
+
+    @Test
+    fun specialistBellOpensTheSameInbox() {
+        mount(specialist = true)
+        compose.onNodeWithContentDescription("Abrir notificaciones").performClick()
+        compose.onNodeWithText("Notificaciones").assertExists()
+        compose.onNodeWithText("Corrección solicitada").performScrollTo().assertExists()
+        compose.runOnIdle { requireNotNull(dispatchBack).invoke() }
+        tab("Inicio").assertIsSelected()
     }
 
     @Test
@@ -158,7 +182,7 @@ class BottomNavigationTest {
         compose.onNodeWithText(manual).assertExists()
 
         tab("Perfil").performClick()
-        val switch = compose.onNode(SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Switch))
+        val switch = compose.onNodeWithContentDescription("Enviar automáticamente al guardar")
         switch.performScrollTo().performClick()
         tab("Sincronizar").performClick()
         compose.onNodeWithText(automatic).assertExists()
@@ -298,6 +322,7 @@ class BottomNavigationTest {
             single<DraftFiles> { files }
             single<AuthRepository> { auth }
             single<ReviewRepository> { DemoReviewRepository() }
+            single<NotificationRepository> { DemoNotificationRepository() }
             single<ReviewAudio> { ReviewAudio { _, _, _ -> Outcome.Failure(ApiFailure.NotFound) } }
             single<CatalogRepository> { DemoCatalogRepository(
                 listOf(CatalogItem("saludos", "Saludos"), CatalogItem("naturaleza", "Naturaleza")), emptyList(),

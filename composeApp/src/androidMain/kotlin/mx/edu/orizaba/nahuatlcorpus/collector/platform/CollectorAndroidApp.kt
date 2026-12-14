@@ -26,6 +26,8 @@ import mx.edu.orizaba.nahuatlcorpus.collector.data.upload.SubmissionQueue
 import mx.edu.orizaba.nahuatlcorpus.collector.data.upload.AutoSendSettings
 import mx.edu.orizaba.nahuatlcorpus.collector.data.upload.RecordAudio
 import mx.edu.orizaba.nahuatlcorpus.collector.feature.profile.AppVersion
+import mx.edu.orizaba.nahuatlcorpus.collector.feature.notifications.data.NotificationRepository
+import mx.edu.orizaba.nahuatlcorpus.collector.feature.notifications.data.RemoteNotificationRepository
 import mx.edu.orizaba.nahuatlcorpus.collector.feature.review.data.RemoteReviewRepository
 import mx.edu.orizaba.nahuatlcorpus.collector.feature.review.data.ReviewRepository
 import mx.edu.orizaba.nahuatlcorpus.collector.feature.review.data.ReviewAudio
@@ -59,6 +61,7 @@ fun CollectorAndroidApp(onExit: () -> Unit) {
             single<DraftAudioPaths> { services.files }
             single<AuthRepository> { services.auth }
             factory<ReviewRepository> { (accountId: String) -> RemoteReviewRepository(services.reviewApi, accountId) }
+            factory<NotificationRepository> { (accountId: String) -> RemoteNotificationRepository(services.notificationsApi, accountId) }
             single<ReviewAudio> { services.reviewAudio }
             single {
                 @Suppress("DEPRECATION")

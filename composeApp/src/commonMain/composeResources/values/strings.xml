@@ -376,4 +376,13 @@
         <item quantity="one">%1$d registro</item>
         <item quantity="other">%1$d registros</item>
     </plurals>
+    <string name="notifications_title">Notificaciones</string>
+    <string name="notifications_open">Abrir notificaciones</string>
+    <string name="notifications_empty">No tienes notificaciones.</string>
+    <string name="notifications_unavailable">Las notificaciones no están disponibles por ahora.</string>
+    <string name="notifications_mark_all">Marcar todo como leído</string>
+    <string name="notifications_new">Nueva</string>
+    <string name="reminders">Recordatorios</string>
+    <string name="reminders_hint">Las solicitudes de corrección siempre llegan.</string>
+    <string name="reminders_error">No se pudo guardar la preferencia. Intenta de nuevo.</string>
 </resources>

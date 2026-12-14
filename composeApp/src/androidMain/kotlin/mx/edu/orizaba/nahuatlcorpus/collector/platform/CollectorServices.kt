@@ -63,6 +63,9 @@ internal class CollectorServices private constructor(context: Context) {
     val auth = RemoteAuthRepository(http, KeystoreTokenStore(app), Dispatchers.IO, now)
     private val api = AuthorizedApi(http, { auth.accountId }, auth::tokensFor)
 
+    /** The inbox serves both profiles with the active account's tokens. */
+    val notificationsApi = AuthorizedApi(http, { auth.accountId }, auth::tokensFor)
+
     val reviewApi = AuthorizedApi(http, {
         auth.session.value?.takeIf { it.profile == AccountProfile.SPECIALIST }?.accountId
     }, auth::specialistTokensFor)

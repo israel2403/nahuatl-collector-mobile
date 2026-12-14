@@ -41,6 +41,20 @@ internal fun ProfileScreen(state: ProfileState, scroll: LazyListState, onIntent:
                             }
                             if (state.settingFailed) Problem(stringResource(Res.string.auto_send_error))
                         }
+                        if (state.reminders != null) Panel {
+                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp),
+                                verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                                val label = stringResource(Res.string.reminders)
+                                Text(label, Modifier.weight(1f))
+                                Switch(checked = state.reminders == true,
+                                    onCheckedChange = { onIntent(ProfileIntent.SetReminders(it)) },
+                                    enabled = !state.changingReminders,
+                                    modifier = Modifier.semantics { contentDescription = label })
+                            }
+                            Text(stringResource(Res.string.reminders_hint), style = MaterialTheme.typography.bodySmall,
+                                color = TepetlColors.onSurfaceVariant)
+                            if (state.remindersFailed) Problem(stringResource(Res.string.reminders_error))
+                        }
                         OutlinedButton(
                             onClick = { onIntent(ProfileIntent.OpenAccounts) },
                             modifier = Modifier.fillMaxWidth(),
