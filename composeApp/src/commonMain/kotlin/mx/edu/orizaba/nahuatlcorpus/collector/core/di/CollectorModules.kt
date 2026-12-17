@@ -1,6 +1,7 @@
 package mx.edu.orizaba.nahuatlcorpus.collector.core.di
 
 import kotlinx.coroutines.CoroutineScope
+import mx.edu.orizaba.nahuatlcorpus.collector.platform.PushRegistrar
 import mx.edu.orizaba.nahuatlcorpus.collector.feature.review.*
 import mx.edu.orizaba.nahuatlcorpus.collector.feature.review.data.DemoReviewRepository
 import mx.edu.orizaba.nahuatlcorpus.collector.feature.review.data.ReviewRepository
@@ -67,7 +68,7 @@ internal val appModule = module {
     viewModel { (accountId: String, id: String) -> RecordDetailViewModel(accountId, id, get(), get(), get(), get()) }
     viewModel { (accountId: String) -> SyncViewModel(accountId, get(), get()) }
     viewModel { (session: Session) ->
-        ProfileViewModel(session, get(), get(), get(), get(), get { parametersOf(session.accountId) })
+        ProfileViewModel(session, get(), get(), get(), get(), get { parametersOf(session.accountId) }, get())
     }
     viewModel { (accountId: String) -> NotificationsViewModel(get { parametersOf(accountId) }) }
     viewModel { (session: Session) ->
@@ -77,6 +78,7 @@ internal val appModule = module {
 
 internal fun demoModule(name: String, categories: List<CatalogItem>, variants: List<CatalogItem>) = module {
     single { AppVersion() }
+    single<PushRegistrar> { PushRegistrar.Disabled }
     single<CoroutineScope> { DemoScope() } onClose { (it as? DemoScope)?.close() }
     single<AuthRepository> { DemoAuthRepository(name) }
     single<ReviewRepository> { DemoReviewRepository() }

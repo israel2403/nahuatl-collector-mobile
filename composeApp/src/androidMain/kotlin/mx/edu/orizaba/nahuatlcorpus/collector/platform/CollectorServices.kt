@@ -1,5 +1,11 @@
 package mx.edu.orizaba.nahuatlcorpus.collector.platform
 
+import android.app.NotificationManager
+import io.ktor.http.HttpMethod
+import mx.edu.orizaba.nahuatlcorpus.collector.feature.notifications.data.NotificationRead
+import mx.edu.orizaba.nahuatlcorpus.collector.feature.notifications.data.RemoteNotificationRepository
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.map
 import android.content.Context
 import mx.edu.orizaba.nahuatlcorpus.collector.feature.review.data.RemoteReviewAudio
 import mx.edu.orizaba.nahuatlcorpus.collector.data.upload.CachedTakeDownloader
@@ -60,7 +66,8 @@ internal class CollectorServices private constructor(context: Context) {
     }
     private val http = JsonApiHttp(client, apiBaseUrl(app))
 
-    val auth = RemoteAuthRepository(http, KeystoreTokenStore(app), Dispatchers.IO, now)
+    val push = AndroidPush(app)
+    val auth = RemoteAuthRepository(http, KeystoreTokenStore(app), Dispatchers.IO, now, push::logoutRequest, scope)
     private val api = AuthorizedApi(http, { auth.accountId }, auth::tokensFor)
 
     /** The inbox serves both profiles with the active account's tokens. */
@@ -113,6 +120,24 @@ internal class CollectorServices private constructor(context: Context) {
     )
 
     init {
+        scope.launch {
+            registerActiveDevice(auth.session.map { it?.accountId }.distinctUntilChanged(), push.tokens) { account, token ->
+                notificationsApi.send(deviceRequest(HttpMethod.Put, token), expectedAccountId = account)
+            }
+        }
+        scope.launch {
+            var previous = auth.accountId
+            auth.session.map { it?.accountId }.distinctUntilChanged().collectLatest { account ->
+                if (previous != account) app.getSystemService(NotificationManager::class.java)?.cancelAll()
+                previous = account
+                if (push.enabled && account != null && auth.session.value?.profile == AccountProfile.CONTRIBUTOR) {
+                    val reminders = RemoteNotificationRepository(notificationsApi, account).reminders()
+                    if (reminders is NotificationRead.Loaded && reminders.value && auth.accountId == account) {
+                        push.askOnFirstLogin()
+                    }
+                }
+            }
+        }
         // Restore unfinished work for all stored accounts at startup and after a sign-in.
         scope.launch {
             var scheduled = emptyMap<String, Long>()

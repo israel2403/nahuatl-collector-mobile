@@ -54,6 +54,7 @@ kotlin {
             implementation(libs.ktor.client.core)
         }
         androidMain.dependencies {
+            implementation("com.google.firebase:firebase-messaging:24.1.2")
             implementation(libs.androidx.activity.compose)
             implementation(libs.koin.android)
             implementation(libs.androidx.lifecycle.process)

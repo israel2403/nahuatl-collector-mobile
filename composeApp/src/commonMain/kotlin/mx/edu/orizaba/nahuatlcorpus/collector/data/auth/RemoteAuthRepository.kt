@@ -3,6 +3,8 @@ package mx.edu.orizaba.nahuatlcorpus.collector.data.auth
 import io.ktor.http.HttpMethod
 import kotlin.time.Instant
 import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -43,7 +45,12 @@ class RemoteAuthRepository(
     private val store: TokenStore,
     private val io: CoroutineDispatcher,
     private val now: () -> Instant,
+    private val logoutDevice: () -> ApiRequest?,
+    private val background: CoroutineScope?,
 ) : AuthRepository {
+    constructor(http: JsonApiHttp, store: TokenStore, io: CoroutineDispatcher, now: () -> Instant) :
+        this(http, store, io, now, { null }, null)
+
     private val lock = Mutex()
     private val accountLocks = mutableMapOf<String, Mutex>()
     private val stored = MutableStateFlow((store.load() ?: StoredAccounts.empty).withoutExpired())
@@ -113,7 +120,14 @@ class RemoteAuthRepository(
                 forget(id)
                 previous
             }
-            if (ending != null) withContext(NonCancellable) { revoke(ending) }
+            if (ending != null) {
+                if (ending.accessExpiresAtMs > now().toEpochMilliseconds()) {
+                    logoutDevice()?.let { request ->
+                        background?.launch { http.send(request, ending.accessToken) }
+                    }
+                }
+                withContext(NonCancellable) { revoke(ending) }
+            }
         }
     }
 

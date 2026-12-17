@@ -1,6 +1,7 @@
 package mx.edu.orizaba.nahuatlcorpus.collector.feature.profile
 
 import androidx.lifecycle.ViewModel
+import mx.edu.orizaba.nahuatlcorpus.collector.platform.PushRegistrar
 import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -63,6 +64,7 @@ internal class ProfileViewModel(
     version: AppVersion,
     private val settings: AutoSendSettings = MemoryAutoSendSettings(),
     private val notifications: NotificationRepository,
+    private val push: PushRegistrar = PushRegistrar.Disabled,
 ) : ViewModel() {
     private val specialist = session.profile == AccountProfile.SPECIALIST
     private val mutableState = MutableStateFlow(ProfileState(session.fullname, session.email, version.name,
@@ -137,7 +139,10 @@ internal class ProfileViewModel(
         mutableState.update { it.copy(reminders = enabled, changingReminders = true, remindersFailed = false) }
         viewModelScope.launch {
             when (val result = notifications.setReminders(enabled)) {
-                is Outcome.Success -> mutableState.update { it.copy(reminders = result.value) }
+                is Outcome.Success -> {
+                    mutableState.update { it.copy(reminders = result.value) }
+                    if (result.value && !specialist) push.requestPermission()
+                }
                 is Outcome.Failure -> mutableState.update { it.copy(reminders = current, remindersFailed = true) }
             }
             mutableState.update { it.copy(changingReminders = false) }
