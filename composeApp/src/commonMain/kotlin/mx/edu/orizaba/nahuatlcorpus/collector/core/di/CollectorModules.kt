@@ -27,6 +27,9 @@ import mx.edu.orizaba.nahuatlcorpus.collector.data.upload.SubmissionQueue
 import mx.edu.orizaba.nahuatlcorpus.collector.data.upload.AutoSendSettings
 import mx.edu.orizaba.nahuatlcorpus.collector.data.upload.MemoryAutoSendSettings
 import mx.edu.orizaba.nahuatlcorpus.collector.feature.home.HomeViewModel
+import mx.edu.orizaba.nahuatlcorpus.collector.feature.notifications.NotificationsViewModel
+import mx.edu.orizaba.nahuatlcorpus.collector.feature.notifications.data.DemoNotificationRepository
+import mx.edu.orizaba.nahuatlcorpus.collector.feature.notifications.data.NotificationRepository
 import mx.edu.orizaba.nahuatlcorpus.collector.data.upload.RecordAudio
 import mx.edu.orizaba.nahuatlcorpus.collector.feature.records.RecordsViewModel
 import mx.edu.orizaba.nahuatlcorpus.collector.feature.records.RecordDetailViewModel
@@ -63,7 +66,10 @@ internal val appModule = module {
     viewModel { (accountId: String) -> RecordsViewModel(accountId, get(), get(), get(), get()) }
     viewModel { (accountId: String, id: String) -> RecordDetailViewModel(accountId, id, get(), get(), get(), get()) }
     viewModel { (accountId: String) -> SyncViewModel(accountId, get(), get()) }
-    viewModel { (session: Session) -> ProfileViewModel(session, get(), get(), get(), get()) }
+    viewModel { (session: Session) ->
+        ProfileViewModel(session, get(), get(), get(), get(), get { parametersOf(session.accountId) })
+    }
+    viewModel { (accountId: String) -> NotificationsViewModel(get { parametersOf(accountId) }) }
     viewModel { (session: Session) ->
         RecordViewModel(session, get(), get(), get(), get(), get(), get(), get(), get())
     }
@@ -74,6 +80,7 @@ internal fun demoModule(name: String, categories: List<CatalogItem>, variants: L
     single<CoroutineScope> { DemoScope() } onClose { (it as? DemoScope)?.close() }
     single<AuthRepository> { DemoAuthRepository(name) }
     single<ReviewRepository> { DemoReviewRepository() }
+    single<NotificationRepository> { DemoNotificationRepository() }
     single<ReviewAudio> { ReviewAudio { _, _, _ -> Outcome.Failure(ApiFailure.NotFound) } }
     single<CatalogRepository> { DemoCatalogRepository(categories, variants) }
     single<AudioRecorder> { DemoAudioRecorder(get(), get()) }

@@ -8,6 +8,7 @@ import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
 import app.cash.turbine.test
 import mx.edu.orizaba.nahuatlcorpus.collector.core.demo.DemoCatalogRepository
+import mx.edu.orizaba.nahuatlcorpus.collector.feature.notifications.data.DemoNotificationRepository
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.resetMain
@@ -125,7 +126,7 @@ class TabViewModelsTest {
             override suspend fun login(email: String, password: String) = Outcome.Success(this@TabViewModelsTest.session)
             override suspend fun logout() { session.value = null }
         }
-        val profile = ProfileViewModel(session, auth, FakeQueue(), AppVersion("0.1.0")).stored(store)
+        val profile = ProfileViewModel(session, auth, FakeQueue(), AppVersion("0.1.0"), notifications = DemoNotificationRepository()).stored(store)
         profile.onIntent(ProfileIntent.Confirm)
         runCurrent()
         assertNotNull(auth.session.value)
@@ -156,7 +157,7 @@ class TabViewModelsTest {
         val queue = FakeQueue()
         queue.items.value = listOf(item("1", SubmissionState.SAVED), item("2", SubmissionState.QUEUED),
             item("3", SubmissionState.SUBMITTED))
-        val model = ProfileViewModel(session, auth, queue, AppVersion()).stored(store)
+        val model = ProfileViewModel(session, auth, queue, AppVersion(), notifications = DemoNotificationRepository()).stored(store)
         runCurrent()
 
         model.onIntent(ProfileIntent.SignOut)
@@ -374,7 +375,7 @@ class TabViewModelsTest {
             override suspend fun login(email: String, password: String) = Outcome.Success(this@TabViewModelsTest.session)
             override suspend fun logout() = Unit
         }
-        val profile = ProfileViewModel(session, auth, queue, AppVersion(), settings).stored(store)
+        val profile = ProfileViewModel(session, auth, queue, AppVersion(), settings, DemoNotificationRepository()).stored(store)
         assertFalse(profile.state.value.autoSend)
         profile.onIntent(ProfileIntent.SetAutoSend(true))
         runCurrent()

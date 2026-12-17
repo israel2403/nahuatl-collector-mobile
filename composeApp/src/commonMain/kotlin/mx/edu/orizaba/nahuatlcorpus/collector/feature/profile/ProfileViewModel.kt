@@ -11,10 +11,13 @@ import mx.edu.orizaba.nahuatlcorpus.collector.data.auth.AuthRepository
 import mx.edu.orizaba.nahuatlcorpus.collector.data.auth.Session
 import mx.edu.orizaba.nahuatlcorpus.collector.data.auth.AccountProfile
 import mx.edu.orizaba.nahuatlcorpus.collector.data.auth.profile
+import mx.edu.orizaba.nahuatlcorpus.shared.jsonapi.Outcome
 import mx.edu.orizaba.nahuatlcorpus.collector.data.upload.SubmissionQueue
 import mx.edu.orizaba.nahuatlcorpus.collector.data.upload.AutoSendSettings
 import mx.edu.orizaba.nahuatlcorpus.collector.data.upload.MemoryAutoSendSettings
 import mx.edu.orizaba.nahuatlcorpus.collector.data.upload.SubmissionState
+import mx.edu.orizaba.nahuatlcorpus.collector.feature.notifications.data.NotificationRead
+import mx.edu.orizaba.nahuatlcorpus.collector.feature.notifications.data.NotificationRepository
 
 internal data class AppVersion(val name: String? = null)
 
@@ -35,6 +38,10 @@ internal data class ProfileState(
     val changingAutoSend: Boolean = false,
     val settingFailed: Boolean = false,
     val specialist: Boolean = false,
+    /** null while unknown or when the notification service is not there; the switch hides then. */
+    val reminders: Boolean? = null,
+    val changingReminders: Boolean = false,
+    val remindersFailed: Boolean = false,
 )
 
 internal sealed interface ProfileIntent {
@@ -46,6 +53,7 @@ internal sealed interface ProfileIntent {
     data object Cancel : ProfileIntent
     data object Confirm : ProfileIntent
     data class SetAutoSend(val enabled: Boolean) : ProfileIntent
+    data class SetReminders(val enabled: Boolean) : ProfileIntent
 }
 
 internal class ProfileViewModel(
@@ -54,6 +62,7 @@ internal class ProfileViewModel(
     queue: SubmissionQueue,
     version: AppVersion,
     private val settings: AutoSendSettings = MemoryAutoSendSettings(),
+    private val notifications: NotificationRepository,
 ) : ViewModel() {
     private val specialist = session.profile == AccountProfile.SPECIALIST
     private val mutableState = MutableStateFlow(ProfileState(session.fullname, session.email, version.name,
@@ -70,6 +79,12 @@ internal class ProfileViewModel(
                     it.state == SubmissionState.SAVED || it.state == SubmissionState.QUEUED
                 }
                 mutableState.update { it.copy(pendingSubmissions = pending) }
+            }
+        }
+        viewModelScope.launch {
+            when (val result = notifications.reminders()) {
+                is NotificationRead.Loaded -> mutableState.update { it.copy(reminders = result.value) }
+                NotificationRead.Unavailable -> mutableState.update { it.copy(reminders = null) }
             }
         }
     }
@@ -95,6 +110,7 @@ internal class ProfileViewModel(
                     }
                 }
             }
+            is ProfileIntent.SetReminders -> setReminders(intent.enabled)
             ProfileIntent.SignOut -> mutableState.update { it.copy(confirmSignOut = true, logoutFailed = false) }
             ProfileIntent.Cancel -> mutableState.update { it.copy(confirmSignOut = false) }
             ProfileIntent.Confirm -> if (state.value.confirmSignOut) {
@@ -112,6 +128,19 @@ internal class ProfileViewModel(
                     }
                 }
             }
+        }
+    }
+
+    private fun setReminders(enabled: Boolean) {
+        val current = state.value.reminders ?: return
+        if (state.value.changingReminders || enabled == current) return
+        mutableState.update { it.copy(reminders = enabled, changingReminders = true, remindersFailed = false) }
+        viewModelScope.launch {
+            when (val result = notifications.setReminders(enabled)) {
+                is Outcome.Success -> mutableState.update { it.copy(reminders = result.value) }
+                is Outcome.Failure -> mutableState.update { it.copy(reminders = current, remindersFailed = true) }
+            }
+            mutableState.update { it.copy(changingReminders = false) }
         }
     }
 
