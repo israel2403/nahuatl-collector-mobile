@@ -10,6 +10,11 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.repeatOnLifecycle
+import kotlinx.coroutines.flow.receiveAsFlow
 import androidx.compose.runtime.remember
 import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.ViewModel
@@ -41,6 +46,19 @@ import org.koin.dsl.module
 @Composable
 fun CollectorAndroidApp(onExit: () -> Unit) {
     val context = LocalContext.current.applicationContext
+    val services = remember(context) { CollectorServices.get(context) }
+    val lifecycle = LocalLifecycleOwner.current
+    val pushPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {}
+    LaunchedEffect(services, lifecycle, pushPermission) {
+        lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+            services.push.permissionRequests.collect {
+                if (context.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
+                    services.push.permissionRequested()
+                    pushPermission.launch(Manifest.permission.POST_NOTIFICATIONS)
+                }
+            }
+        }
+    }
     val owner = viewModel<CollectorContainer> { CollectorContainer() }
     val launcher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {
         owner.pendingPermission?.complete(it)
@@ -54,12 +72,12 @@ fun CollectorAndroidApp(onExit: () -> Unit) {
     }
     val audioScope = owner.audioScope
     val platform = remember(context, owner) {
-        val services = CollectorServices.get(context)
         module {
             single<CollectorDatabase> { services.database }
             single<DraftFiles> { services.files }
             single<DraftAudioPaths> { services.files }
             single<AuthRepository> { services.auth }
+            single<PushRegistrar> { services.push }
             factory<ReviewRepository> { (accountId: String) -> RemoteReviewRepository(services.reviewApi, accountId) }
             factory<NotificationRepository> { (accountId: String) -> RemoteNotificationRepository(services.notificationsApi, accountId) }
             single<ReviewAudio> { services.reviewAudio }
@@ -85,7 +103,8 @@ fun CollectorAndroidApp(onExit: () -> Unit) {
     }
     val modules = collectorModules(platform)
     val container = remember(owner) { owner.container(modules) }
-    App(container, onExit) { onBack -> BackHandler(onBack = onBack) }
+    val inbox = remember(services) { services.push.inboxRequests.receiveAsFlow() }
+    App(container, onExit, inbox) { onBack -> BackHandler(onBack = onBack) }
 }
 
 private class CollectorContainer : ViewModel() {

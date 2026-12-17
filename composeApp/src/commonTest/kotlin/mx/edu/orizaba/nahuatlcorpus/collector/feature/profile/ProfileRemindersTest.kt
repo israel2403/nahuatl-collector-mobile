@@ -26,6 +26,7 @@ import mx.edu.orizaba.nahuatlcorpus.collector.feature.notifications.data.Notific
 import mx.edu.orizaba.nahuatlcorpus.collector.feature.notifications.data.NotificationRepository
 import mx.edu.orizaba.nahuatlcorpus.collector.feature.record.domain.RecordingDraft
 import mx.edu.orizaba.nahuatlcorpus.shared.domain.Role
+import mx.edu.orizaba.nahuatlcorpus.collector.platform.PushRegistrar
 import mx.edu.orizaba.nahuatlcorpus.shared.jsonapi.ApiFailure
 import mx.edu.orizaba.nahuatlcorpus.shared.jsonapi.Outcome
 
@@ -93,7 +94,29 @@ class ProfileRemindersTest {
         assertEquals(1, inbox.setCalls)
     }
 
-    private fun profile(inbox: NotificationRepository): ProfileViewModel {
+    @Test
+    fun permissionIsRequestedOnlyWhenEnablingSucceeds() = withMain { store ->
+        val inbox = FakeInbox().apply {
+            remindersResult = NotificationRead.Loaded(false)
+            setResult = { Outcome.Failure(ApiFailure.Transient("offline")) }
+        }
+        var requests = 0
+        val model = profile(inbox, PushRegistrar { requests++ }).stored(store)
+        runCurrent()
+        model.onIntent(ProfileIntent.SetReminders(true))
+        runCurrent()
+        assertEquals(0, requests)
+        inbox.setResult = { Outcome.Success(true) }
+        model.onIntent(ProfileIntent.SetReminders(true))
+        runCurrent()
+        assertEquals(1, requests)
+        inbox.setResult = { Outcome.Success(false) }
+        model.onIntent(ProfileIntent.SetReminders(false))
+        runCurrent()
+        assertEquals(1, requests)
+    }
+
+    private fun profile(inbox: NotificationRepository, push: PushRegistrar = PushRegistrar.Disabled): ProfileViewModel {
         val auth = object : AuthRepository {
             override val session = MutableStateFlow<Session?>(this@ProfileRemindersTest.session)
             override suspend fun login(email: String, password: String) = Outcome.Success(this@ProfileRemindersTest.session)
@@ -106,7 +129,7 @@ class ProfileRemindersTest {
             override suspend fun sendAll(accountId: String) = Unit
             override suspend fun retryNow(accountId: String, ids: Set<String>?) = Unit
         }
-        return ProfileViewModel(session, auth, queue, AppVersion("0.1.0"), notifications = inbox)
+        return ProfileViewModel(session, auth, queue, AppVersion("0.1.0"), notifications = inbox, push = push)
     }
 
     private class FakeInbox : NotificationRepository {

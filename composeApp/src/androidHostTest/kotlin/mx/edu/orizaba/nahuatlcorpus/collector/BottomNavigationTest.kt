@@ -346,6 +346,7 @@ class BottomNavigationTest {
             single<TakeAnalyzer> { TakeAnalyzer { null } }
             single<DraftAudioPaths> { DraftAudioPaths { _, _, _ -> "take.wav" } }
             single<MicrophonePermission> { MicrophonePermission { true } }
+            single<PushRegistrar> { PushRegistrar.Disabled }
             single<SubmissionQueue> { queue }
             single<RecordAudio> { RecordAudio { _, _, _ -> null } }
             single<AutoSendSettings> { MemoryAutoSendSettings() }

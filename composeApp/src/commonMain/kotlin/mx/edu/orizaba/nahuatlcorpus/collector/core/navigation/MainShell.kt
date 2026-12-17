@@ -48,8 +48,16 @@ internal fun MainShell(
     onExit: () -> Unit,
     back: @Composable (() -> Unit) -> Unit,
     onAddAccount: () -> Unit,
+    inboxRequest: Int = 0,
 ) {
     val nav = rememberNavController()
+    var lastInboxRequest by rememberSaveable { mutableIntStateOf(0) }
+    LaunchedEffect(inboxRequest) {
+        if (inboxRequest > lastInboxRequest) {
+            lastInboxRequest = inboxRequest
+            nav.navigate(NotificationsDestination) { launchSingleTop = true }
+        }
+    }
     val entry by nav.currentBackStackEntryAsState()
     val current = MainTab.entries.firstOrNull { it.name == entry?.destination?.route } ?: MainTab.HOME
     val inDetail = entry?.destination?.hasRoute<RecordDetailDestination>() == true

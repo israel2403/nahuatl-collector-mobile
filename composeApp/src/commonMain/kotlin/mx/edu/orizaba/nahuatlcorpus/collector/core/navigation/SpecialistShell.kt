@@ -4,6 +4,7 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material3.Scaffold
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Modifier
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
@@ -55,8 +56,16 @@ internal fun SpecialistShell(
     onExit: () -> Unit,
     back: @Composable (() -> Unit) -> Unit,
     onAddAccount: () -> Unit,
+    inboxRequest: Int = 0,
 ) {
     val nav = rememberNavController()
+    var lastInboxRequest by rememberSaveable { mutableIntStateOf(0) }
+    LaunchedEffect(inboxRequest) {
+        if (inboxRequest > lastInboxRequest) {
+            lastInboxRequest = inboxRequest
+            nav.navigate(NotificationsDestination) { launchSingleTop = true }
+        }
+    }
     val entry by nav.currentBackStackEntryAsState()
     val current = SpecialistTab.entries.firstOrNull { it.name == entry?.destination?.route }
     val pending = koinViewModel<ReviewListViewModel>(key = "pending", parameters = { parametersOf(session.accountId, ReviewListMode.PENDING) })

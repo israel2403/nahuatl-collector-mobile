@@ -2,6 +2,12 @@ package mx.edu.orizaba.nahuatlcorpus.collector
 
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.key
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.emptyFlow
 import androidx.compose.runtime.getValue
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.compose.NavHost
@@ -39,9 +45,10 @@ internal data object MainDestination
 internal data object RecordDestination
 
 @Composable
-internal fun App(container: KoinApplication, onExit: () -> Unit, back: @Composable (() -> Unit) -> Unit) {
+internal fun App(container: KoinApplication, onExit: () -> Unit,
+    inboxRequests: Flow<String> = emptyFlow(), back: @Composable (() -> Unit) -> Unit) {
     KoinIsolatedContext(container) {
-        TepetlTheme { CollectorNavigation(onExit, back) }
+        TepetlTheme { CollectorNavigation(onExit, back, inboxRequests) }
     }
 }
 
@@ -68,7 +75,9 @@ internal fun collectorModules(platform: Module): List<Module> {
 }
 
 @Composable
-private fun CollectorNavigation(onExit: () -> Unit, back: @Composable (() -> Unit) -> Unit) {
+private fun CollectorNavigation(onExit: () -> Unit, back: @Composable (() -> Unit) -> Unit,
+    inboxRequests: Flow<String>,
+) {
     val auth = koinInject<AuthRepository>()
     val session by auth.session.collectAsStateWithLifecycle()
     val active = session?.takeIf { it.profile != null }
@@ -76,6 +85,15 @@ private fun CollectorNavigation(onExit: () -> Unit, back: @Composable (() -> Uni
     // Session changes replace the whole navigation state, including saved tab stacks.
     key(active?.accountId, active?.profile) {
         val nav = rememberNavController()
+        var inboxRequest by rememberSaveable { mutableIntStateOf(0) }
+        if (active != null) LaunchedEffect(nav, inboxRequests, active.accountId) {
+            inboxRequests.collect { account ->
+                if (account == active.accountId) {
+                    nav.popBackStack<MainDestination>(inclusive = false)
+                    inboxRequest++
+                }
+            }
+        }
         NavHost(nav, startDestination = if (active == null) LoginDestination else MainDestination) {
             composable<LoginDestination> {
                 val close = { if (active == null) onExit() else { nav.popBackStack(); Unit } }
@@ -86,11 +104,11 @@ private fun CollectorNavigation(onExit: () -> Unit, back: @Composable (() -> Uni
             composable<MainDestination> {
                 val add = { nav.navigate(LoginDestination) { launchSingleTop = true } }
                 if (active?.profile == AccountProfile.SPECIALIST) {
-                    SpecialistShell(active, onExit, back, onAddAccount = add)
+                    SpecialistShell(active, onExit, back, onAddAccount = add, inboxRequest = inboxRequest)
                 } else if (contributor != null) MainShell(
                     contributor, onRecord = { nav.navigate(RecordDestination) { launchSingleTop = true } },
                     onExit = onExit, back = back,
-                    onAddAccount = add,
+                    onAddAccount = add, inboxRequest = inboxRequest,
                 )
             }
             composable<RecordDestination> {
