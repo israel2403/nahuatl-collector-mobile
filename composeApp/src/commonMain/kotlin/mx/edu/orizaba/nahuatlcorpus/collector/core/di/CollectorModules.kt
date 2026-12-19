@@ -68,10 +68,10 @@ internal val appModule = module {
     }
     viewModel { (account: String, mode: ReviewListMode) -> ReviewListViewModel(get { parametersOf(account) }, mode) }
     viewModel { (session: Session) -> SpecialistHomeViewModel(session.fullname, get { parametersOf(session.accountId) }) }
-    viewModel { (session: Session) -> HomeViewModel(session, get()) }
+    viewModel { (session: Session) -> HomeViewModel(session, get(), storage = getOrNull()) }
     viewModel { (accountId: String) -> RecordsViewModel(accountId, get(), get(), get(), get()) }
     viewModel { (accountId: String, id: String) -> RecordDetailViewModel(accountId, id, get(), get(), get(), get()) }
-    viewModel { (accountId: String) -> SyncViewModel(accountId, get(), get(), get()) }
+    viewModel { (accountId: String) -> SyncViewModel(accountId, get(), get(), get(), getOrNull()) }
     viewModel { (session: Session) ->
         ProfileViewModel(session, get(), get(), get(), get(), get { parametersOf(session.accountId) }, get())
     }

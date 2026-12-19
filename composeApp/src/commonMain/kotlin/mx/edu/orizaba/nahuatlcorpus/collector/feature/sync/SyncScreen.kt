@@ -1,5 +1,6 @@
 package mx.edu.orizaba.nahuatlcorpus.collector.feature.sync
 
+import mx.edu.orizaba.nahuatlcorpus.collector.core.components.StorageNotice
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.ui.semantics.Role
@@ -48,6 +49,7 @@ internal fun SyncScreen(
                 SubmissionCounts(state.summary)
                 state.sending?.let { Text(stringResource(Res.string.sync_sending, it.current, it.total)) }
                 state.lastSentMs?.let { Text(lastSentText(it)) }
+                StorageNotice(state.storage, showUsage = true)
             }
         }
         if (focusedRetry != null) item(key = focusedRetry.contributionId) {

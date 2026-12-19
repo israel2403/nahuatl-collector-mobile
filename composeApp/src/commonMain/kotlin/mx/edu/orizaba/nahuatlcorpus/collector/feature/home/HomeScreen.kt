@@ -1,5 +1,6 @@
 package mx.edu.orizaba.nahuatlcorpus.collector.feature.home
 
+import mx.edu.orizaba.nahuatlcorpus.collector.core.components.StorageNotice
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
@@ -56,6 +57,7 @@ internal fun HomeScreen(state: HomeState, scroll: LazyListState, onIntent: (Home
             item { DailyGoalPanel(state.goal) }
             item {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    StorageNotice(state.storage, showUsage = false)
                     Action(stringResource(Res.string.register_audio), { onIntent(HomeIntent.Record) },
                         symbol = Res.drawable.ms_mic_fill, height = 56.dp)
                     Action(stringResource(Res.string.my_records), { onIntent(HomeIntent.Records(SubmissionFilter.ALL)) },

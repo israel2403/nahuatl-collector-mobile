@@ -6,6 +6,7 @@ import io.ktor.http.HttpMethod
 import mx.edu.orizaba.nahuatlcorpus.collector.data.connectivity.Connectivity
 import mx.edu.orizaba.nahuatlcorpus.collector.data.connectivity.ConnectivityMonitor
 import mx.edu.orizaba.nahuatlcorpus.collector.data.connectivity.ServerReachability
+import mx.edu.orizaba.nahuatlcorpus.collector.data.storage.StorageInfo
 import mx.edu.orizaba.nahuatlcorpus.collector.data.upload.SentLog
 import mx.edu.orizaba.nahuatlcorpus.collector.feature.notifications.data.NotificationRead
 import mx.edu.orizaba.nahuatlcorpus.collector.feature.notifications.data.RemoteNotificationRepository
@@ -71,6 +72,7 @@ internal class CollectorServices private constructor(context: Context) {
         }
     }
     private val reachability = ServerReachability()
+    val storage: StorageInfo = AndroidStorage(app)
     private val http = JsonApiHttp(client, apiBaseUrl(app), reachability)
 
     /** Offline banner state. The probe is any answer from the gateway (an anonymous call gets 401). */
