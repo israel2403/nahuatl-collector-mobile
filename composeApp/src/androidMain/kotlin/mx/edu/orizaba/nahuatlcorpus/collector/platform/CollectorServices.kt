@@ -1,7 +1,12 @@
 package mx.edu.orizaba.nahuatlcorpus.collector.platform
 
 import android.app.NotificationManager
+import android.util.Log
 import io.ktor.http.HttpMethod
+import mx.edu.orizaba.nahuatlcorpus.collector.data.connectivity.Connectivity
+import mx.edu.orizaba.nahuatlcorpus.collector.data.connectivity.ConnectivityMonitor
+import mx.edu.orizaba.nahuatlcorpus.collector.data.connectivity.ServerReachability
+import mx.edu.orizaba.nahuatlcorpus.collector.data.upload.SentLog
 import mx.edu.orizaba.nahuatlcorpus.collector.feature.notifications.data.NotificationRead
 import mx.edu.orizaba.nahuatlcorpus.collector.feature.notifications.data.RemoteNotificationRepository
 import kotlinx.coroutines.flow.collectLatest
@@ -35,6 +40,7 @@ import mx.edu.orizaba.nahuatlcorpus.collector.data.catalog.RemoteCatalogReposito
 import mx.edu.orizaba.nahuatlcorpus.collector.data.draft.DraftFiles
 import mx.edu.orizaba.nahuatlcorpus.collector.data.local.CollectorDatabase
 import mx.edu.orizaba.nahuatlcorpus.collector.data.local.createCollectorDatabase
+import mx.edu.orizaba.nahuatlcorpus.collector.data.remote.ApiRequest
 import mx.edu.orizaba.nahuatlcorpus.collector.data.remote.AuthorizedApi
 import mx.edu.orizaba.nahuatlcorpus.collector.data.upload.CachedRecordAudio
 import mx.edu.orizaba.nahuatlcorpus.collector.data.remote.JsonApiHttp
@@ -64,7 +70,13 @@ internal class CollectorServices private constructor(context: Context) {
             socketTimeoutMillis = 60_000
         }
     }
-    private val http = JsonApiHttp(client, apiBaseUrl(app))
+    private val reachability = ServerReachability()
+    private val http = JsonApiHttp(client, apiBaseUrl(app), reachability)
+
+    /** Offline banner state. The probe is any answer from the gateway (an anonymous call gets 401). */
+    val connectivity = ConnectivityMonitor(validatedNetwork(app), reachability, scope, probe = {
+        http.send(ApiRequest(HttpMethod.Get, "/api/v1/catalog/variants"))
+    })
 
     val push = AndroidPush(app)
     val auth = RemoteAuthRepository(http, KeystoreTokenStore(app), Dispatchers.IO, now, push::logoutRequest, scope)
@@ -83,7 +95,11 @@ internal class CollectorServices private constructor(context: Context) {
 
     val recordAudio = CachedRecordAudio(api, app.cacheDir.absolutePath, Dispatchers.IO)
 
-    val catalog = RemoteCatalogRepository(api, database.catalogCacheDao(), { now().toEpochMilliseconds() })
+    val catalog = RemoteCatalogRepository(
+        api, database.catalogCacheDao(), { now().toEpochMilliseconds() }, scope,
+        online = { auth.accountId != null && connectivity.state.value != Connectivity.OFFLINE },
+        warn = { Log.w("Catalog", "Could not refresh $it") },
+    )
 
     val autoSend = object : AutoSendSettings {
         private val preferences = app.getSharedPreferences("submission_preferences", Context.MODE_PRIVATE)
@@ -102,6 +118,27 @@ internal class CollectorServices private constructor(context: Context) {
         }
     }
 
+    val sentLog = object : SentLog {
+        private val preferences = app.getSharedPreferences("sent_log", Context.MODE_PRIVATE)
+        private fun read(accountId: String): Long? =
+            preferences.getLong(accountId, 0L).takeIf { it > 0 }
+
+        override fun lastSent(accountId: String) = callbackFlow {
+            val listener = SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
+                if (key == accountId) trySend(read(accountId))
+            }
+            preferences.registerOnSharedPreferenceChangeListener(listener)
+            trySend(read(accountId))
+            awaitClose { preferences.unregisterOnSharedPreferenceChangeListener(listener) }
+        }.distinctUntilChanged()
+
+        override suspend fun record(accountId: String, atMs: Long) {
+            withContext(Dispatchers.IO) {
+                if (atMs > (read(accountId) ?: 0)) preferences.edit().putLong(accountId, atMs).apply()
+            }
+        }
+    }
+
     val queue = PersistentSubmissionQueue(
         dao = database.submissionDao(),
         files = files,
@@ -117,6 +154,8 @@ internal class CollectorServices private constructor(context: Context) {
         nowMs = { now().toEpochMilliseconds() },
         autoSend = { id -> auth.canUpload(id) && autoSend.enabled(id) },
         canStartUploads = auth::canUpload,
+        sentLog = sentLog,
+        onSubmitted = catalog::prefetch,
     )
 
     init {
@@ -143,7 +182,10 @@ internal class CollectorServices private constructor(context: Context) {
             var scheduled = emptyMap<String, Long>()
             auth.sessionStarts.collect { accounts ->
                 for ((id, generation) in accounts) {
-                    if (scheduled[id] != generation && auth.canUpload(id)) queue.resume(id)
+                    if (scheduled[id] != generation && auth.canUpload(id)) {
+                        if (id == auth.accountId) catalog.prefetch()
+                        queue.resume(id)
+                    }
                 }
                 scheduled = accounts
             }

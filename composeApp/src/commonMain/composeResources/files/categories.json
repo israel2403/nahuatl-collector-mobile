@@ -1,0 +1,70 @@
+{
+  "meta": {
+    "seedVersion": 1
+  },
+  "data": [
+    {
+      "type": "categories",
+      "id": "naturaleza",
+      "attributes": {
+        "labelEs": "Naturaleza",
+        "sortOrder": 1,
+        "active": true
+      }
+    },
+    {
+      "type": "categories",
+      "id": "familia",
+      "attributes": {
+        "labelEs": "Familia",
+        "sortOrder": 2,
+        "active": true
+      }
+    },
+    {
+      "type": "categories",
+      "id": "cuerpo",
+      "attributes": {
+        "labelEs": "Cuerpo humano",
+        "sortOrder": 3,
+        "active": true
+      }
+    },
+    {
+      "type": "categories",
+      "id": "comida",
+      "attributes": {
+        "labelEs": "Comida",
+        "sortOrder": 4,
+        "active": true
+      }
+    },
+    {
+      "type": "categories",
+      "id": "saludos",
+      "attributes": {
+        "labelEs": "Saludos",
+        "sortOrder": 5,
+        "active": true
+      }
+    },
+    {
+      "type": "categories",
+      "id": "numeros",
+      "attributes": {
+        "labelEs": "Números",
+        "sortOrder": 6,
+        "active": true
+      }
+    },
+    {
+      "type": "categories",
+      "id": "otros",
+      "attributes": {
+        "labelEs": "Otros",
+        "sortOrder": 7,
+        "active": true
+      }
+    }
+  ]
+}

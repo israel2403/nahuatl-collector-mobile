@@ -64,6 +64,9 @@ class FakeBackend(var now: Instant = Instant.parse("2026-12-08T12:00:00Z")) {
     }
 
     val contributions = mutableMapOf<String, Contribution>()
+    var defaultVariant: String? = null
+    private val variants = """[
+        {"type":"variants","id":"otra","attributes":{"region":null,"labelEs":"Otra","sortOrder":1,"active":true}}]"""
     var categories = """[
         {"type":"categories","id":"familia","attributes":{"labelEs":"Familia","sortOrder":2,"active":true}},
         {"type":"categories","id":"viejo","attributes":{"labelEs":"Viejo","sortOrder":0,"active":false}},
@@ -124,13 +127,13 @@ class FakeBackend(var now: Instant = Instant.parse("2026-12-08T12:00:00Z")) {
             "accessToken":"$access","accessTokenExpiresAt":"${now + 15.minutes}",
             "refreshToken":"$refresh","refreshTokenExpiresAt":"${now + 30.days}"},
             "relationships":{"user":{"data":{"type":"users","id":"$id"}}}},
-            "included":[{"type":"users","id":"$id","attributes":{"fullname":"$name","email":"$email","roles":${JsonApiJson.encodeToString(roles)}}}]}""")
+            "included":[{"type":"users","id":"$id","attributes":{"fullname":"$name","defaultVariant":${JsonApiJson.encodeToString(defaultVariant)},"email":"$email","roles":${JsonApiJson.encodeToString(roles)}}}]}""")
     }
 
     private fun MockRequestHandleScope.recordings(request: HttpRequestData, path: String, body: ByteArray): HttpResponseData {
         val parts = path.removePrefix("/api/v1/").split('/')
         return when {
-            parts.first() == "catalog" -> json(200, """{"data":${if (parts[1] == "categories") categories else "[]"}}""", "\"v1\"")
+            parts.first() == "catalog" -> json(200, """{"data":${if (parts[1] == "categories") categories else variants}}""", "\"v1\"")
             request.method == HttpMethod.Post && parts == listOf("contributions") -> {
                 val data = JsonApiJson.parseToJsonElement(body.decodeToString()).jsonObject["data"]!!.jsonObject
                 val id = data["id"]!!.jsonPrimitive.content

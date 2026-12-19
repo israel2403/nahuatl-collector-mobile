@@ -15,6 +15,7 @@ import io.ktor.http.content.TextContent
 import kotlin.coroutines.cancellation.CancellationException
 import kotlin.time.Duration.Companion.seconds
 import kotlinx.serialization.SerializationException
+import mx.edu.orizaba.nahuatlcorpus.collector.data.connectivity.ServerReachability
 import mx.edu.orizaba.nahuatlcorpus.shared.jsonapi.ApiFailure
 import mx.edu.orizaba.nahuatlcorpus.shared.jsonapi.JSON_API_MEDIA_TYPE
 import mx.edu.orizaba.nahuatlcorpus.shared.jsonapi.JsonApiDocument
@@ -52,7 +53,12 @@ fun jsonApiBody(document: JsonApiDocument): () -> OutgoingContent {
  * become an [ApiFailure], and network problems become [ApiFailure.Transient]. Never throws except
  * for cancellation.
  */
-class JsonApiHttp(private val client: HttpClient, baseUrl: String) {
+class JsonApiHttp(
+    private val client: HttpClient,
+    baseUrl: String,
+    /** Told about every call, for the offline indicator. */
+    private val reachability: ServerReachability? = null,
+) {
     private val root = baseUrl.trimEnd('/')
 
     suspend fun send(request: ApiRequest, bearer: String? = null): Outcome<ApiResponse, ApiFailure> {
@@ -68,8 +74,10 @@ class JsonApiHttp(private val client: HttpClient, baseUrl: String) {
             throw failure
         } catch (failure: Exception) {
             // Offline, DNS, TLS, timeouts: all worth a later retry; the message is not shown to users.
+            reachability?.failed()
             return Outcome.Failure(ApiFailure.Transient(failure::class.simpleName ?: "network"))
         }
+        if (ServerReachability.isGatewayFailure(response.status.value)) reachability?.failed() else reachability?.succeeded()
         return classify(response, binary = request.accept != JSON_API_MEDIA_TYPE)
     }
 

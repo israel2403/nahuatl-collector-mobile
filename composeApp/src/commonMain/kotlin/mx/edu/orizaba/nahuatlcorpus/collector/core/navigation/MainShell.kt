@@ -20,6 +20,9 @@ import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import kotlinx.coroutines.launch
 import mx.edu.orizaba.nahuatlcorpus.collector.core.components.BottomBar
+import mx.edu.orizaba.nahuatlcorpus.collector.core.components.ConnectivityBanner
+import mx.edu.orizaba.nahuatlcorpus.collector.data.connectivity.ConnectivityMonitor
+import org.koin.compose.koinInject
 import mx.edu.orizaba.nahuatlcorpus.collector.core.components.MainTab
 import mx.edu.orizaba.nahuatlcorpus.collector.core.components.ShellTopBar
 import mx.edu.orizaba.nahuatlcorpus.collector.core.theme.TepetlColors
@@ -66,6 +69,8 @@ internal fun MainShell(
     val sync = koinViewModel<SyncViewModel>(parameters = { parametersOf(session.accountId) })
     val notifications = koinViewModel<NotificationsViewModel>(parameters = { parametersOf(session.accountId) })
     val notificationState by notifications.state.collectAsStateWithLifecycle()
+    val syncState by sync.state.collectAsStateWithLifecycle()
+    val connectivity by koinInject<ConnectivityMonitor>().state.collectAsStateWithLifecycle()
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { notifications.onIntent(NotificationsIntent.Foreground) }
     LifecycleEventEffect(Lifecycle.Event.ON_PAUSE) { notifications.onIntent(NotificationsIntent.Background) }
     var focusId by rememberSaveable { mutableStateOf<String?>(null) }
@@ -97,11 +102,14 @@ internal fun MainShell(
         containerColor = TepetlColors.surface,
         contentWindowInsets = WindowInsets(0),
         topBar = {
-            if (!inDetail && !inInbox) ShellTopBar(notificationState.unread) {
-                nav.navigate(NotificationsDestination) { launchSingleTop = true }
+            Column {
+                if (!inDetail && !inInbox) ShellTopBar(notificationState.unread) {
+                    nav.navigate(NotificationsDestination) { launchSingleTop = true }
+                }
+                ConnectivityBanner(connectivity)
             }
         },
-        bottomBar = { if (!inDetail && !inInbox) BottomBar(current, ::select) },
+        bottomBar = { if (!inDetail && !inInbox) BottomBar(current, ::select, syncState.summary.pending) },
         snackbarHost = { SnackbarHost(snackbar) },
     ) { padding ->
         NavHost(nav, startDestination = MainTab.HOME.name, modifier = Modifier.padding(padding)) {

@@ -12,6 +12,8 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import kotlin.time.Clock
+import kotlinx.datetime.TimeZone
 import mx.edu.orizaba.nahuatlcorpus.collector.core.components.*
 import mx.edu.orizaba.nahuatlcorpus.collector.generated.resources.*
 import org.jetbrains.compose.resources.pluralStringResource
@@ -40,7 +42,14 @@ internal fun SyncScreen(
     TabPage(scroll) {
         item { TabHeading(stringResource(Res.string.tab_sync)) }
         item { Text(stringResource(if (state.autoSend) Res.string.sync_info else Res.string.sync_info_manual)) }
-        item { SubmissionCounts(state.summary) }
+        // One item, so the focus scroll positions above stay the same.
+        item {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                SubmissionCounts(state.summary)
+                state.sending?.let { Text(stringResource(Res.string.sync_sending, it.current, it.total)) }
+                state.lastSentMs?.let { Text(lastSentText(it)) }
+            }
+        }
         if (focusedRetry != null) item(key = focusedRetry.contributionId) {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 SubmissionRow(focusedRetry)
@@ -75,3 +84,11 @@ internal fun SyncScreen(
         items(state.unsent.filterNot { it.contributionId == focusedRetry?.contributionId }, key = { it.contributionId }) { SubmissionRow(it) }
     }
 }
+
+@Composable
+private fun lastSentText(sentMs: Long): String =
+    when (val at = SentAt.of(sentMs, Clock.System.now().toEpochMilliseconds(), TimeZone.currentSystemDefault())) {
+        is SentAt.Today -> stringResource(Res.string.sync_last_sent_today, at.time)
+        is SentAt.Yesterday -> stringResource(Res.string.sync_last_sent_yesterday, at.time)
+        is SentAt.Earlier -> stringResource(Res.string.sync_last_sent_date, at.date, at.time)
+    }

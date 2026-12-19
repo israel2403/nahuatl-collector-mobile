@@ -1,6 +1,10 @@
 package mx.edu.orizaba.nahuatlcorpus.collector
 
 import androidx.compose.runtime.mutableStateOf
+import mx.edu.orizaba.nahuatlcorpus.collector.data.upload.Submission
+import mx.edu.orizaba.nahuatlcorpus.collector.feature.records.RecordDetailIntent
+import mx.edu.orizaba.nahuatlcorpus.collector.feature.records.RecordDetailScreen
+import mx.edu.orizaba.nahuatlcorpus.collector.feature.records.RecordDetailState
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createComposeRule
 import mx.edu.orizaba.nahuatlcorpus.collector.core.theme.TepetlTheme
@@ -28,6 +32,22 @@ import kotlin.test.assertEquals
 class CollectorScreensTest {
     @get:Rule
     val compose = createComposeRule()
+
+    @Test
+    fun rejectedVariantOffersReplacementInDetails() {
+        val state = RecordDetailState(
+            record = Submission("id", "atl", SubmissionState.NEEDS_ATTENTION, problem = "UNKNOWN_VARIANT",
+                metadata = DraftMetadata(variantCode = "old")),
+            variants = mapOf("otra" to "Otra variante"),
+        )
+        var intent: RecordDetailIntent? = null
+        compose.setContent {
+            TepetlTheme { RecordDetailScreen(state, {}) { intent = it } }
+        }
+        compose.onNodeWithText("Esta variante ya no está disponible", substring = true).assertExists()
+        compose.onNodeWithText("Otra variante").performScrollTo().performClick()
+        assertEquals(RecordDetailIntent.ReplaceVariant("otra"), intent)
+    }
 
     @Test
     fun loginShowsErrorAndDispatchesSubmit() {

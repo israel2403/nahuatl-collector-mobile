@@ -27,6 +27,11 @@ import mx.edu.orizaba.nahuatlcorpus.collector.data.local.CollectorDatabase
 import mx.edu.orizaba.nahuatlcorpus.collector.data.upload.SubmissionQueue
 import mx.edu.orizaba.nahuatlcorpus.collector.data.upload.AutoSendSettings
 import mx.edu.orizaba.nahuatlcorpus.collector.data.upload.MemoryAutoSendSettings
+import mx.edu.orizaba.nahuatlcorpus.collector.data.upload.MemorySentLog
+import mx.edu.orizaba.nahuatlcorpus.collector.data.upload.SentLog
+import mx.edu.orizaba.nahuatlcorpus.collector.data.connectivity.ConnectivityMonitor
+import mx.edu.orizaba.nahuatlcorpus.collector.data.connectivity.ServerReachability
+import kotlinx.coroutines.flow.flowOf
 import mx.edu.orizaba.nahuatlcorpus.collector.feature.home.HomeViewModel
 import mx.edu.orizaba.nahuatlcorpus.collector.feature.notifications.NotificationsViewModel
 import mx.edu.orizaba.nahuatlcorpus.collector.feature.notifications.data.DemoNotificationRepository
@@ -66,7 +71,7 @@ internal val appModule = module {
     viewModel { (session: Session) -> HomeViewModel(session, get()) }
     viewModel { (accountId: String) -> RecordsViewModel(accountId, get(), get(), get(), get()) }
     viewModel { (accountId: String, id: String) -> RecordDetailViewModel(accountId, id, get(), get(), get(), get()) }
-    viewModel { (accountId: String) -> SyncViewModel(accountId, get(), get()) }
+    viewModel { (accountId: String) -> SyncViewModel(accountId, get(), get(), get()) }
     viewModel { (session: Session) ->
         ProfileViewModel(session, get(), get(), get(), get(), get { parametersOf(session.accountId) }, get())
     }
@@ -89,6 +94,9 @@ internal fun demoModule(name: String, categories: List<CatalogItem>, variants: L
     single<TakeAnalyzer> { DemoTakeAnalyzer(get()) }
     single<AudioPlayer> { DemoAudioPlayer(get(), get(), get()) }
     single<AutoSendSettings> { MemoryAutoSendSettings() }
+    single<SentLog> { MemorySentLog() }
+    // The demo never talks to a server, so it is always "online".
+    single { ConnectivityMonitor(flowOf(true), ServerReachability(), get()) }
     single<SubmissionQueue> { DemoSubmissionQueue(get(), get(), get()) }
     single<RecordAudio> { RecordAudio { _, item, number -> item.takeFiles.getOrNull(number - 1) } }
 }
