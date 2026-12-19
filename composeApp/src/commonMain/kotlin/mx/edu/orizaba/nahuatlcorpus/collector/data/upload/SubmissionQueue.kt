@@ -1,6 +1,7 @@
 package mx.edu.orizaba.nahuatlcorpus.collector.data.upload
 
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.flowOf
 import mx.edu.orizaba.nahuatlcorpus.shared.domain.ContributionKind
 import mx.edu.orizaba.nahuatlcorpus.shared.jsonapi.ErrorCode
 import mx.edu.orizaba.nahuatlcorpus.collector.feature.record.domain.RecordingDraft
@@ -44,6 +45,9 @@ interface SubmissionQueue {
     suspend fun replaceVariant(accountId: String, id: String, code: String) = Unit
 
     suspend fun sendAll(accountId: String)
+
+    /** The account of each record on this phone that is not on the server yet, whoever is signed in. */
+    fun unsentOwners(): Flow<List<String>> = flowOf(emptyList())
 }
 
 internal val Submission.canRetry: Boolean

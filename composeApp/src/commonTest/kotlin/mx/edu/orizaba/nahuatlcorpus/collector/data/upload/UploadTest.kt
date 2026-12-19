@@ -5,6 +5,7 @@ import io.kotest.matchers.shouldBe
 import kotlin.random.Random
 import kotlin.test.AfterTest
 import kotlin.test.Test
+import kotlin.time.Duration.Companion.days
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
@@ -182,6 +183,51 @@ class UploadTest {
         submissions.single().kind shouldBe ContributionKind.WORD // read back from the stored snapshot
         syncs shouldBe 1
         released shouldContainExactly listOf(contributionId)
+    }
+
+    @Test
+    fun recordsSurviveASignInThatExpiresOfflineAndAreSentAfterSigningInAgain() = runTest {
+        val dispatcher = StandardTestDispatcher(testScheduler)
+        val tokens = MemoryTokenStore()
+        var auth = RemoteAuthRepository(backend.http(), tokens, dispatcher) { backend.now }
+        auth.login("ana@example.org", "correcta")
+        val dao = MemorySubmissionDao()
+        val scheduled = mutableListOf<String>()
+        fun queue(current: RemoteAuthRepository) = PersistentSubmissionQueue(
+            dao = dao,
+            files = object : SubmissionFiles {
+                override suspend fun archive(accountId: String, draft: RecordingDraft) = draft
+                override suspend fun release(accountId: String, contributionId: String) = Unit
+            },
+            scheduler = object : UploadScheduler { override fun schedule(contributionId: String) { scheduled += contributionId } },
+            uploaderFor = { ContributionUploader(AuthorizedApi(backend.http(), { current.accountId }, current::tokensFor), dispatcher, "Test") },
+            hasSession = current::hasSession,
+            signedInAccount = { current.accountId },
+            nowMs = { 0 },
+            autoSend = { true },
+            canStartUploads = current::canUpload,
+        )
+        queue(auth).enqueue(backend.userId, draft())
+
+        // 31 days without a connection, then the app is opened again: the sign-in has expired.
+        backend.now += 31.days
+        auth = RemoteAuthRepository(backend.http(), tokens, dispatcher) { backend.now }
+        auth.session.value shouldBe null
+        val reopened = queue(auth)
+        reopened.unsentOwners().first() shouldContainExactly listOf(backend.userId)
+        val before = backend.requests.size
+        reopened.process(contributionId) shouldBe ProcessResult.DONE
+        backend.requests.size shouldBe before // nothing is attempted without a sign-in
+        dao.rows.value.single().state shouldBe SubmissionState.QUEUED.name
+
+        // Signing in again with the same account sends what was waiting.
+        auth.login("ana@example.org", "correcta")
+        scheduled.clear()
+        reopened.resume(backend.userId)
+        scheduled shouldContainExactly listOf(contributionId)
+        reopened.process(contributionId) shouldBe ProcessResult.DONE
+        reopened.submissions(backend.userId).first().single().state shouldBe SubmissionState.SUBMITTED
+        reopened.unsentOwners().first() shouldBe emptyList()
     }
 
     @Test
@@ -461,6 +507,8 @@ class MemorySubmissionDao : SubmissionDao {
     override suspend fun find(contributionId: String) = rows.value.firstOrNull { it.contributionId == contributionId }
 
     override fun observe(accountId: String) = rows.map { all -> all.filter { it.accountId == accountId } }
+
+    override fun unsentOwners() = rows.map { all -> all.filter { it.state != SubmissionState.SUBMITTED.name }.map { it.accountId } }
 
     override suspend fun pending(accountId: String) =
         rows.value.filter { it.accountId == accountId && it.state in setOf("QUEUED", "UPLOADING") }.map { it.contributionId }

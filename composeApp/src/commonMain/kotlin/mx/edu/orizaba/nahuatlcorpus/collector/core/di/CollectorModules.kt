@@ -58,7 +58,7 @@ import kotlin.uuid.Uuid
 internal val appModule = module {
     single<DraftStore> { RoomDraftStore(get<CollectorDatabase>().draftDao()) }
     single { DraftRepository(get(), get(), { Uuid.random().toString() }, { Clock.System.now().toEpochMilliseconds() }) }
-    viewModel { LoginViewModel(get()) }
+    viewModel { LoginViewModel(get(), get()) }
     viewModel { (account: String) -> ContributorsViewModel(get { parametersOf(account) }, get()) }
     viewModel { (account: String, id: String, name: String) ->
         ContributorRecordsViewModel(id, name.takeIf(String::isNotBlank), get { parametersOf(account) }, get())

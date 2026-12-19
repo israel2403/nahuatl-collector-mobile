@@ -64,6 +64,10 @@ interface SubmissionDao {
     @Query("SELECT * FROM submissions WHERE accountId = :accountId ORDER BY createdAt")
     fun observe(accountId: String): Flow<List<SubmissionEntity>>
 
+    /** The owner of every row not yet on the server, one entry per row, for any account on this phone. */
+    @Query("SELECT accountId FROM submissions WHERE state != 'SUBMITTED'")
+    fun unsentOwners(): Flow<List<String>>
+
     @Query("SELECT contributionId FROM submissions WHERE accountId = :accountId AND state IN ('QUEUED', 'UPLOADING')")
     suspend fun pending(accountId: String): List<String>
 

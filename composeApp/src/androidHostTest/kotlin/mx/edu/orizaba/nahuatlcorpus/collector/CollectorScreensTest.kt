@@ -79,6 +79,18 @@ class CollectorScreensTest {
     }
 
     @Test
+    fun loginExplainsHowToSendRecordsLeftOnThePhone() {
+        val state = mutableStateOf(LoginState(unsentWithoutSession = 4))
+        compose.setContent { TepetlTheme { LoginScreen(state.value) {} } }
+        compose.onNodeWithText("Hay 4 registros sin enviar en este teléfono. Inicia sesión con la misma cuenta para enviarlos.")
+            .assertExists()
+        compose.runOnIdle { state.value = LoginState(unsentWithoutSession = 1) }
+        compose.onNodeWithText("Hay 1 registro sin enviar", substring = true).assertExists()
+        compose.runOnIdle { state.value = LoginState() }
+        compose.onNodeWithText("sin enviar en este teléfono", substring = true).assertDoesNotExist()
+    }
+
+    @Test
     fun loginShowsErrorAndDispatchesSubmit() {
         var intent: LoginIntent? = null
         compose.setContent {
