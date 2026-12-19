@@ -3,6 +3,8 @@ package mx.edu.orizaba.nahuatlcorpus.collector
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.LocalOnBackPressedDispatcherOwner
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.width
+import androidx.compose.ui.unit.dp
 import androidx.compose.material3.Icon
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.SemanticsProperties
@@ -114,6 +116,30 @@ class BottomNavigationTest {
         reachability.succeeded()
         compose.waitForIdle()
         compose.onNodeWithContentDescription("No se puede conectar", substring = true).assertDoesNotExist()
+    }
+
+    @Test
+    @org.robolectric.annotation.GraphicsMode(org.robolectric.annotation.GraphicsMode.Mode.NATIVE) // real text measurement
+    fun fiveTabLabelsStayOnOneLineWithLargeSystemText() {
+        compose.setContent {
+            val density = androidx.compose.ui.platform.LocalDensity.current
+            androidx.compose.runtime.CompositionLocalProvider(
+                androidx.compose.ui.platform.LocalDensity provides androidx.compose.ui.unit.Density(density.density, fontScale = 2f),
+            ) {
+                TepetlTheme {
+                    androidx.compose.foundation.layout.Box(androidx.compose.ui.Modifier.width(320.dp)) {
+                        val tabs = mx.edu.orizaba.nahuatlcorpus.collector.core.navigation.SpecialistTab.entries
+                        mx.edu.orizaba.nahuatlcorpus.collector.core.components.BottomBar(tabs, tabs[1], {})
+                    }
+                }
+            }
+        }
+        for (title in listOf("Inicio", "Colaboradores", "Pendientes", "Validados", "Perfil")) {
+            val node = compose.onNode(hasText(title), useUnmergedTree = true).fetchSemanticsNode()
+            val layouts = mutableListOf<androidx.compose.ui.text.TextLayoutResult>()
+            node.config[androidx.compose.ui.semantics.SemanticsActions.GetTextLayoutResult].action?.invoke(layouts)
+            kotlin.test.assertEquals(1, layouts.single().lineCount, "\"$title\" must not be split across lines")
+        }
     }
 
     @Test

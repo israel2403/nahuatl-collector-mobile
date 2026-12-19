@@ -19,6 +19,9 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.foundation.text.TextAutoSize
+import androidx.compose.foundation.text.BasicText
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -78,11 +81,16 @@ internal fun <T : NavigationTab> BottomBar(
                     BadgedBox(badge = { if (count > 0) Badge { Text(if (count > 99) "99+" else count.toString()) } }) {
                         SymbolIcon(tab.icon, tint = ink)
                     }
-                    Text(
-                        stringResource(tab.title), color = ink, textAlign = TextAlign.Center,
-                        style = MaterialTheme.typography.bodySmall,
-                        fontSize = if (tabs.size > 4) 10.sp else MaterialTheme.typography.bodySmall.fontSize,
-                        fontWeight = if (active) FontWeight.Bold else FontWeight.Medium,
+                    val size = if (tabs.size > 4) 10.sp else MaterialTheme.typography.bodySmall.fontSize
+                    // One line: with five tabs or large system text, shrink rather than split a word.
+                    BasicText(
+                        stringResource(tab.title),
+                        style = MaterialTheme.typography.bodySmall.copy(
+                            color = ink, textAlign = TextAlign.Center, fontSize = size,
+                            fontWeight = if (active) FontWeight.Bold else FontWeight.Medium,
+                        ),
+                        maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis,
+                        autoSize = TextAutoSize.StepBased(minFontSize = 7.sp, maxFontSize = size, stepSize = 0.5.sp),
                     )
                 }
             }
