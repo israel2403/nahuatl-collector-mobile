@@ -58,7 +58,7 @@ import kotlin.uuid.Uuid
 internal val appModule = module {
     single<DraftStore> { RoomDraftStore(get<CollectorDatabase>().draftDao()) }
     single { DraftRepository(get(), get(), { Uuid.random().toString() }, { Clock.System.now().toEpochMilliseconds() }) }
-    viewModel { LoginViewModel(get()) }
+    viewModel { LoginViewModel(get(), get()) }
     viewModel { (account: String) -> ContributorsViewModel(get { parametersOf(account) }, get()) }
     viewModel { (account: String, id: String, name: String) ->
         ContributorRecordsViewModel(id, name.takeIf(String::isNotBlank), get { parametersOf(account) }, get())
@@ -68,10 +68,10 @@ internal val appModule = module {
     }
     viewModel { (account: String, mode: ReviewListMode) -> ReviewListViewModel(get { parametersOf(account) }, mode) }
     viewModel { (session: Session) -> SpecialistHomeViewModel(session.fullname, get { parametersOf(session.accountId) }) }
-    viewModel { (session: Session) -> HomeViewModel(session, get()) }
+    viewModel { (session: Session) -> HomeViewModel(session, get(), storage = getOrNull()) }
     viewModel { (accountId: String) -> RecordsViewModel(accountId, get(), get(), get(), get()) }
     viewModel { (accountId: String, id: String) -> RecordDetailViewModel(accountId, id, get(), get(), get(), get()) }
-    viewModel { (accountId: String) -> SyncViewModel(accountId, get(), get(), get()) }
+    viewModel { (accountId: String) -> SyncViewModel(accountId, get(), get(), get(), getOrNull()) }
     viewModel { (session: Session) ->
         ProfileViewModel(session, get(), get(), get(), get(), get { parametersOf(session.accountId) }, get())
     }

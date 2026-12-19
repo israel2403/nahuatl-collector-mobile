@@ -11,6 +11,9 @@ import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
 import mx.edu.orizaba.nahuatlcorpus.collector.data.auth.AuthRepository
 import mx.edu.orizaba.nahuatlcorpus.collector.data.auth.Session
+import mx.edu.orizaba.nahuatlcorpus.collector.data.upload.Submission
+import mx.edu.orizaba.nahuatlcorpus.collector.data.upload.SubmissionQueue
+import mx.edu.orizaba.nahuatlcorpus.collector.feature.record.domain.RecordingDraft
 import mx.edu.orizaba.nahuatlcorpus.shared.domain.Role
 import mx.edu.orizaba.nahuatlcorpus.shared.jsonapi.ApiFailure
 import mx.edu.orizaba.nahuatlcorpus.shared.jsonapi.ErrorCode
@@ -66,6 +69,42 @@ class LoginViewModelTest {
                     assertEquals(LoginProblem.ContributorOnly, model.state.value.problem)
                 }
             }
+        } finally {
+            Dispatchers.resetMain()
+        }
+    }
+
+    @Test
+    fun countsUnsentRecordsWhoseAccountIsNoLongerSignedIn() = runTest {
+        Dispatchers.setMain(StandardTestDispatcher(testScheduler))
+        try {
+            val saved = Session("saved", "Ana", "ana@example.invalid", setOf(Role.CONTRIBUTOR))
+            val signedIn = MutableStateFlow(listOf(saved))
+            val auth = object : AuthRepository {
+                override val session = MutableStateFlow<Session?>(null)
+                override val accounts = signedIn
+                override suspend fun login(email: String, password: String): Outcome<Session, ApiFailure> = error("unused")
+                override suspend fun logout() = Unit
+            }
+            val owners = MutableStateFlow(listOf("expired", "expired", "saved"))
+            val queue = object : SubmissionQueue {
+                override fun unsentOwners() = owners
+                override suspend fun enqueue(accountId: String, draft: RecordingDraft) = Unit
+                override fun submissions(accountId: String) = MutableStateFlow(emptyList<Submission>())
+                override suspend fun retryNow(accountId: String, ids: Set<String>?) = Unit
+                override suspend fun send(accountId: String, ids: Collection<String>) = Unit
+                override suspend fun sendAll(accountId: String) = Unit
+            }
+            val model = LoginViewModel(auth, queue)
+            runCurrent()
+            assertEquals(2, model.state.value.unsentWithoutSession, "the signed-in account's record is not counted")
+
+            signedIn.value = emptyList()
+            runCurrent()
+            assertEquals(3, model.state.value.unsentWithoutSession)
+            owners.value = emptyList()
+            runCurrent()
+            assertEquals(0, model.state.value.unsentWithoutSession)
         } finally {
             Dispatchers.resetMain()
         }

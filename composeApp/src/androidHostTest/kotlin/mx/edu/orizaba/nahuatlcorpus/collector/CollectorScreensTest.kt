@@ -79,6 +79,45 @@ class CollectorScreensTest {
     }
 
     @Test
+    fun lowSpaceIsWarnedOnInicioAndSincronizarShowsWhatTheAudioUses() {
+        val mb = 1024L * 1024
+        val screen = mutableStateOf("home")
+        val storage = mutableStateOf(mx.edu.orizaba.nahuatlcorpus.collector.data.storage.StorageStatus(350 * mb, 120 * mb))
+        compose.setContent {
+            TepetlTheme {
+                val scroll = androidx.compose.foundation.lazy.rememberLazyListState()
+                if (screen.value == "home") mx.edu.orizaba.nahuatlcorpus.collector.feature.home.HomeScreen(
+                    mx.edu.orizaba.nahuatlcorpus.collector.feature.home.HomeState("Ana", storage = storage.value), scroll,
+                ) {} else mx.edu.orizaba.nahuatlcorpus.collector.feature.sync.SyncScreen(
+                    mx.edu.orizaba.nahuatlcorpus.collector.feature.sync.SyncState(storage = storage.value), scroll, {},
+                )
+            }
+        }
+        compose.onNodeWithText("Queda poco espacio en este teléfono: 350 MB libres", substring = true).assertExists()
+        compose.onNodeWithText("El audio sin enviar ocupa", substring = true).assertDoesNotExist()
+
+        compose.runOnIdle { screen.value = "sync" }
+        compose.onNodeWithText("Queda poco espacio", substring = true).assertExists()
+        compose.onNodeWithText("El audio sin enviar ocupa 120 MB en este teléfono.").assertExists()
+
+        compose.runOnIdle { storage.value = storage.value.copy(freeBytes = 8_000 * mb) }
+        compose.onNodeWithText("Queda poco espacio", substring = true).assertDoesNotExist()
+        compose.onNodeWithText("El audio sin enviar ocupa 120 MB en este teléfono.").assertExists()
+    }
+
+    @Test
+    fun loginExplainsHowToSendRecordsLeftOnThePhone() {
+        val state = mutableStateOf(LoginState(unsentWithoutSession = 4))
+        compose.setContent { TepetlTheme { LoginScreen(state.value) {} } }
+        compose.onNodeWithText("Hay 4 registros sin enviar en este teléfono. Inicia sesión con la misma cuenta para enviarlos.")
+            .assertExists()
+        compose.runOnIdle { state.value = LoginState(unsentWithoutSession = 1) }
+        compose.onNodeWithText("Hay 1 registro sin enviar", substring = true).assertExists()
+        compose.runOnIdle { state.value = LoginState() }
+        compose.onNodeWithText("sin enviar en este teléfono", substring = true).assertDoesNotExist()
+    }
+
+    @Test
     fun loginShowsErrorAndDispatchesSubmit() {
         var intent: LoginIntent? = null
         compose.setContent {

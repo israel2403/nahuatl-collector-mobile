@@ -390,6 +390,13 @@
     <!-- Offline indicator (phase 9c) -->
     <string name="connectivity_offline">Sin conexión. Tus registros se guardan en este teléfono y se enviarán cuando vuelva la conexión.</string>
     <string name="connectivity_server_unreachable">No se puede conectar con el servidor. Tus registros se guardan en este teléfono y se enviarán cuando esté disponible.</string>
+    <string name="storage_low">Queda poco espacio en este teléfono: %1$d MB libres. Envía tus registros o libera espacio para seguir grabando.</string>
+    <string name="storage_unsent_audio">El audio sin enviar ocupa %1$d MB en este teléfono.</string>
+    <string name="specialist_offline_showing_last">Se muestra la última información descargada.</string>
+    <plurals name="login_unsent">
+        <item quantity="one">Hay %1$d registro sin enviar en este teléfono. Inicia sesión con la misma cuenta para enviarlo.</item>
+        <item quantity="other">Hay %1$d registros sin enviar en este teléfono. Inicia sesión con la misma cuenta para enviarlos.</item>
+    </plurals>
     <string name="connectivity_offline_manual">Sin conexión. Tus registros se guardan en este teléfono. Cuando vuelva la conexión, envíalos desde Sincronizar.</string>
     <string name="connectivity_server_unreachable_manual">No se puede conectar con el servidor. Tus registros se guardan en este teléfono. Cuando esté disponible, envíalos desde Sincronizar.</string>
     <string name="connectivity_offline_review">Sin conexión. Para revisar registros se necesita conexión.</string>

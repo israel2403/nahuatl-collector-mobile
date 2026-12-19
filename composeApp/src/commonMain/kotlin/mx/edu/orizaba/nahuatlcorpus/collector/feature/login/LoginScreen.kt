@@ -1,5 +1,7 @@
 package mx.edu.orizaba.nahuatlcorpus.collector.feature.login
 
+import androidx.compose.foundation.background
+
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
@@ -24,6 +26,7 @@ import mx.edu.orizaba.nahuatlcorpus.collector.core.components.*
 import mx.edu.orizaba.nahuatlcorpus.collector.core.theme.TepetlColors
 import mx.edu.orizaba.nahuatlcorpus.collector.generated.resources.*
 import org.jetbrains.compose.resources.stringResource
+import org.jetbrains.compose.resources.pluralStringResource
 
 @Composable
 @OptIn(androidx.compose.ui.ExperimentalComposeUiApi::class)
@@ -48,6 +51,15 @@ internal fun LoginScreen(state: LoginState, onBack: () -> Unit = {}, onIntent: (
     Page(title = null, back = onBack, white = true, spacing = 0.dp) {
         Title(stringResource(Res.string.login), stringResource(Res.string.tagline), centered = true)
         Spacer(Modifier.height(32.dp))
+        if (state.unsentWithoutSession > 0) {
+            Text(
+                pluralStringResource(Res.plurals.login_unsent, state.unsentWithoutSession, state.unsentWithoutSession),
+                Modifier.fillMaxWidth().background(TepetlColors.surfaceContainerHighest, MaterialTheme.shapes.small)
+                    .padding(horizontal = 16.dp, vertical = 12.dp),
+                color = TepetlColors.onSurface, style = MaterialTheme.typography.bodyMedium,
+            )
+            Spacer(Modifier.height(20.dp))
+        }
         if (state.accounts.isNotEmpty()) {
             Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 state.accounts.forEach { account ->

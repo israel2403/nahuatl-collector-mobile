@@ -1,5 +1,8 @@
 package mx.edu.orizaba.nahuatlcorpus.collector.feature.sync
 
+import mx.edu.orizaba.nahuatlcorpus.collector.data.storage.StorageInfo
+import mx.edu.orizaba.nahuatlcorpus.collector.data.storage.StorageStatus
+import mx.edu.orizaba.nahuatlcorpus.collector.data.storage.storageStatus
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.CancellationException
@@ -33,6 +36,7 @@ internal data class SyncState(
     val lastSentMs: Long? = null,
     /** "Enviando 2 de 3" while the queue is uploading. */
     val sending: SendProgress? = null,
+    val storage: StorageStatus? = null,
 ) {
     val canRetry: Boolean get() = !requesting && unsent.any { it.canRetry }
 }
@@ -55,6 +59,7 @@ internal class SyncViewModel(
     private val queue: SubmissionQueue,
     settings: AutoSendSettings = MemoryAutoSendSettings(),
     sentLog: SentLog = MemorySentLog(),
+    storage: StorageInfo? = null,
 ) : ViewModel() {
     /** Contributions queued since the queue was last empty; the "de 3" in "Enviando 2 de 3". */
     private var batchTotal = 0
@@ -68,8 +73,9 @@ internal class SyncViewModel(
     private val messages = Channel<SyncEffect>(Channel.BUFFERED)
     val effects = messages.receiveAsFlow()
     private val items = combine(queue.submissions(accountId), sentLog.lastSent(accountId), ::Pair)
+    private val space = storageStatus(storage, accountId, queue.submissions(accountId))
 
-    val state = combine(items, requesting, selection, settings.observe(accountId)) { (items, lastSent), busy, selection, autoSend ->
+    val state = combine(items, requesting, selection, settings.observe(accountId), space) { (items, lastSent), busy, selection, autoSend, space ->
         val saved = items.filter { it.state == SubmissionState.SAVED }.newestFirst()
         val unsent = items.filter { it.state != SubmissionState.SUBMITTED && it.state != SubmissionState.SAVED }.newestFirst()
         val focusedRetry = unsent.firstOrNull {
@@ -78,7 +84,7 @@ internal class SyncViewModel(
         val selected = saved.map { it.contributionId }.filter {
             if (selection.only != null) it in selection.only else it !in selection.excluded
         }.toSet()
-        SyncState(SubmissionSummary.of(items), unsent, busy, saved, selected, autoSend, focusedRetry, lastSent, progress(items))
+        SyncState(SubmissionSummary.of(items), unsent, busy, saved, selected, autoSend, focusedRetry, lastSent, progress(items), space)
     }.stateIn(viewModelScope, SharingStarted.Eagerly, SyncState(autoSend = settings.enabled(accountId)))
 
     private fun progress(items: List<Submission>): SendProgress? {

@@ -85,20 +85,24 @@ internal class ReviewListViewModel(private val repository: ReviewRepository, mod
                 mutable.update { it.copy(contributor = intent.value) }
                 refresh(page = 1, replace = true)
             }
-            ReviewListIntent.Visit -> {
-                contributorRequest?.cancel()
-                contributorRequest = viewModelScope.launch {
-                    val result = repository.contributors(null)
-                    currentCoroutineContext().ensureActive()
-                    val options = (result as? Outcome.Success)?.value.orEmpty()
-                        .sortedWith(compareBy(nullsLast()) { it.attributes.name?.lowercase() })
-                    mutable.update { it.copy(contributors = options) }
-                }
-            }
+            ReviewListIntent.Visit -> loadContributors()
             ReviewListIntent.Previous -> if (!state.value.loading && state.value.page > 1) refresh(state.value.page - 1)
             ReviewListIntent.Next -> if (!state.value.loading && state.value.page < state.value.totalPages) refresh(state.value.page + 1)
             ReviewListIntent.Refresh -> refresh()
             is ReviewListIntent.Open -> Unit
+        }
+    }
+
+    /** The names for the contributor filter. A failed load keeps the names already there. */
+    private fun loadContributors() {
+        contributorRequest?.cancel()
+        contributorRequest = viewModelScope.launch {
+            val result = repository.contributors(null)
+            currentCoroutineContext().ensureActive()
+            if (result is Outcome.Success) {
+                val options = result.value.sortedWith(compareBy(nullsLast()) { it.attributes.name?.lowercase() })
+                mutable.update { it.copy(contributors = options) }
+            }
         }
     }
 
@@ -127,6 +131,8 @@ internal class ReviewListViewModel(private val repository: ReviewRepository, mod
                         }
                         mutable.update { it.copy(items = data.items.filter(ReviewItem::canOpen), loading = false,
                             page = data.number, total = data.total, totalPages = data.totalPages) }
+                        // The names may have failed to load earlier, for example while offline.
+                        if (state.value.contributors.isEmpty() && contributorRequest?.isActive != true) loadContributors()
                     }
                     is Outcome.Failure -> mutable.update { it.copy(loading = false, failure = result.error) }
                 }

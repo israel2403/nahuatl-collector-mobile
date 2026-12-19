@@ -166,6 +166,30 @@ class ReviewWorkflowTest {
     }
 
     @Test
+    fun contributorNamesLostOfflineComeBackWithTheNextSuccessfulLoad() = withMain { store ->
+        val repo = FakeReviews(sample).apply { names = listOf(ContributorSummary("owner", ContributorAttributes("Ariel López"))) }
+        val model = ReviewListViewModel(repo, ReviewListMode.VALIDATED).store(store)
+        fun intent(intent: ReviewListIntent) {
+            model.onIntent(intent)
+            advanceUntilIdle()
+        }
+        // Opened while offline: the names can't load.
+        repo.failContributors = true
+        intent(ReviewListIntent.Visit)
+        assertTrue(model.state.value.contributors.isEmpty())
+
+        // Back online: the next successful load of the records also brings the names.
+        repo.failContributors = false
+        intent(ReviewListIntent.Refresh)
+        assertEquals(listOf("owner"), model.state.value.contributors.map { it.id })
+
+        // A later failure keeps the names already shown.
+        repo.failContributors = true
+        intent(ReviewListIntent.Visit)
+        assertEquals(listOf("owner"), model.state.value.contributors.map { it.id })
+    }
+
+    @Test
     fun pagingResetsForFiltersAndRecoversWhenTheLastPageDisappears() = withMain { store ->
         for (mode in ReviewListMode.entries) {
             val repo = FakeReviews(sample)
@@ -239,6 +263,7 @@ class ReviewWorkflowTest {
         ReviewDetailViewModel("specialist", sample.id, repo, DemoCatalogRepository(emptyList(), emptyList()), audio, player)
 
     private class FakeReviews(var record: ReviewItem) : ReviewRepository by DemoReviewRepository() {
+        var names = emptyList<ContributorSummary>()
         var reads = 0
         var calls = 0
         var lastVersion: Int? = null
@@ -260,7 +285,7 @@ class ReviewWorkflowTest {
         }
 
         override suspend fun contributors(q: String?): Outcome<List<ContributorSummary>, ApiFailure> =
-            if (failContributors) Outcome.Failure(ApiFailure.Transient("offline")) else Outcome.Success(emptyList())
+            if (failContributors) Outcome.Failure(ApiFailure.Transient("offline")) else Outcome.Success(names)
 
         override suspend fun itemsPage(filter: ReviewFilter, page: Int, size: Int): Outcome<ReviewPage, ApiFailure> {
             assertEquals(5, size)

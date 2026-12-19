@@ -42,7 +42,7 @@ internal fun ContributorsScreen(state: ContributorsState, scroll: LazyListState,
                     fill = TepetlColors.surfaceContainerLowest, login = true)
             }
             when {
-                state.failure != null -> item { ReviewError(state.failure, reload) }
+                state.failure != null -> item { ReviewError(state.failure, reload, showing = state.contributors.isNotEmpty()) }
                 state.loading && state.contributors.isEmpty() -> item { ReviewLoading() }
                 state.contributors.isEmpty() -> item {
                     Panel {
@@ -119,7 +119,7 @@ internal fun ContributorRecordsScreen(
                     }
                 }
                 when {
-                    state.failure != null -> item { ReviewError(state.failure, reload) }
+                    state.failure != null -> item { ReviewError(state.failure, reload, showing = state.items.isNotEmpty()) }
                     state.loading && state.items.isEmpty() -> item { ReviewLoading() }
                     state.items.isEmpty() -> item { Panel { Text(stringResource(Res.string.records_empty)) } }
                 }
@@ -231,7 +231,17 @@ internal fun relativeActivity(value: String): String? {
 }
 
 @Composable
-internal fun ReviewError(error: ApiFailure, retry: () -> Unit) {
+internal fun ReviewError(error: ApiFailure, retry: () -> Unit, showing: Boolean = false) {
+    // Offline with data already on screen: say it is the last download instead of a full error.
+    // The connectivity banner already says why; one short line is enough here.
+    if (showing && error is ApiFailure.Transient) {
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Text(stringResource(Res.string.specialist_offline_showing_last), Modifier.weight(1f),
+                color = TepetlColors.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium)
+            TextButton(onClick = retry) { Text(stringResource(Res.string.retry)) }
+        }
+        return
+    }
     Panel {
         Problem(reviewErrorText(error))
         Action(stringResource(Res.string.retry), retry)

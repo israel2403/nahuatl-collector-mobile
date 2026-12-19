@@ -289,6 +289,30 @@ class TabViewModelsTest {
     }
 
     @Test
+    fun syncRereadsStorageWhenRecordsChangeAndHidesItWhenUnreadable() = withMain { store ->
+        val queue = FakeQueue()
+        var free = 2_000L * 1024 * 1024
+        var fails = false
+        val storage = object : mx.edu.orizaba.nahuatlcorpus.collector.data.storage.StorageInfo {
+            override suspend fun status(accountId: String) =
+                if (fails) error("unreadable") else mx.edu.orizaba.nahuatlcorpus.collector.data.storage.StorageStatus(free, 5_000_000)
+        }
+        val model = SyncViewModel(session.accountId, queue, storage = storage).stored(store)
+        runCurrent()
+        assertEquals(false, model.state.value.storage?.low)
+
+        free = 100L * 1024 * 1024
+        queue.items.value = listOf(item("1", SubmissionState.SAVED))
+        runCurrent()
+        assertEquals(true, model.state.value.storage?.low, "a new record re-reads the free space")
+
+        fails = true
+        queue.items.value = emptyList()
+        runCurrent()
+        assertNull(model.state.value.storage)
+    }
+
+    @Test
     fun theSentLogKeepsTheLatestTimePerAccount() = runTest {
         val log = MemorySentLog()
         log.record("a", 5)

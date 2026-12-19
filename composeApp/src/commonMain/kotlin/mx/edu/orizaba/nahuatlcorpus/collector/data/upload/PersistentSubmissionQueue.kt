@@ -82,6 +82,8 @@ class PersistentSubmissionQueue(
         rows.map { it.toSubmission() }
     }
 
+    override fun unsentOwners(): Flow<List<String>> = dao.unsentOwners()
+
     override suspend fun send(accountId: String, ids: Collection<String>) {
         queueSaved(accountId, ids.toSet())
     }

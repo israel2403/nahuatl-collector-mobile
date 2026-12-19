@@ -6,12 +6,14 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import mx.edu.orizaba.nahuatlcorpus.collector.data.auth.AuthRepository
 import mx.edu.orizaba.nahuatlcorpus.collector.data.auth.Session
 import mx.edu.orizaba.nahuatlcorpus.collector.data.auth.profile
+import mx.edu.orizaba.nahuatlcorpus.collector.data.upload.SubmissionQueue
 import mx.edu.orizaba.nahuatlcorpus.shared.jsonapi.ApiFailure
 import mx.edu.orizaba.nahuatlcorpus.shared.jsonapi.ErrorCode
 import mx.edu.orizaba.nahuatlcorpus.shared.jsonapi.Outcome
@@ -25,6 +27,8 @@ data class LoginState(
     val problem: LoginProblem? = null,
     val showHelp: Boolean = false,
     val accounts: List<Session> = emptyList(),
+    /** Records on this phone whose account is no longer signed in; they are sent after signing in again. */
+    val unsentWithoutSession: Int = 0,
 ) {
     override fun toString() = "LoginState[redacted]"
 }
@@ -58,7 +62,7 @@ sealed interface LoginEffect {
     data object SignedIn : LoginEffect
 }
 
-class LoginViewModel(private val auth: AuthRepository) : ViewModel() {
+class LoginViewModel(private val auth: AuthRepository, private val queue: SubmissionQueue? = null) : ViewModel() {
     private val mutableState = MutableStateFlow(LoginState())
     val state = mutableState.asStateFlow()
     private val messages = Channel<LoginEffect>(Channel.BUFFERED)
@@ -68,6 +72,14 @@ class LoginViewModel(private val auth: AuthRepository) : ViewModel() {
         viewModelScope.launch {
             auth.accounts.collect { accounts ->
                 mutableState.update { it.copy(accounts = accounts.filter { account -> account.profile != null }) }
+            }
+        }
+        queue?.let { records ->
+            viewModelScope.launch {
+                combine(records.unsentOwners(), auth.accounts) { owners, accounts ->
+                    val signedIn = accounts.map { it.accountId }.toSet()
+                    owners.count { it !in signedIn }
+                }.collect { count -> mutableState.update { it.copy(unsentWithoutSession = count) } }
             }
         }
     }
