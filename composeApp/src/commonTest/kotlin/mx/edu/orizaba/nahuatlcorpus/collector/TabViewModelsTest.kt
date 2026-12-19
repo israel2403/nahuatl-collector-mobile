@@ -7,6 +7,8 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
 import app.cash.turbine.test
+import mx.edu.orizaba.nahuatlcorpus.collector.data.catalog.CatalogItem
+import mx.edu.orizaba.nahuatlcorpus.collector.feature.record.domain.DraftMetadata
 import mx.edu.orizaba.nahuatlcorpus.collector.core.demo.DemoCatalogRepository
 import mx.edu.orizaba.nahuatlcorpus.collector.feature.notifications.data.DemoNotificationRepository
 import kotlinx.coroutines.test.StandardTestDispatcher
@@ -384,7 +386,25 @@ class TabViewModelsTest {
         assertFalse(settings.enabled("other"))
     }
 
+    @Test
+    fun detailOnlyAcceptsAnotherListedVariant() = withMain { store ->
+        val queue = FakeQueue()
+        queue.items.value = listOf(item("1", SubmissionState.NEEDS_ATTENTION, "UNKNOWN_VARIANT")
+            .copy(metadata = DraftMetadata(variantCode = "old")))
+        val model = RecordDetailViewModel(session.accountId, "1", queue, FakePlayer(),
+            RecordAudio { _, _, _ -> null }, DemoCatalogRepository(emptyList(),
+                listOf(CatalogItem("old", "Old"), CatalogItem("otra", "Otra")))).stored(store)
+        runCurrent()
+        assertEquals(mapOf("otra" to "Otra"), model.state.value.replacements)
+        model.onIntent(RecordDetailIntent.ReplaceVariant("otra"))
+        runCurrent()
+        assertEquals("otra", queue.replacement)
+    }
+
     private class FakeQueue : SubmissionQueue {
+        var replacement: String? = null
+        override suspend fun replaceVariant(accountId: String, id: String, code: String) { replacement = code }
+
         val items = MutableStateFlow<List<Submission>>(emptyList())
         val retryCalls = mutableListOf<String>()
         val gate = CompletableDeferred<Unit>()

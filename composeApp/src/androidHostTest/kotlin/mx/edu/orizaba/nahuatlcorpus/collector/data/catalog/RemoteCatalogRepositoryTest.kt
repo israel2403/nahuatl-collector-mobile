@@ -1,8 +1,9 @@
 package mx.edu.orizaba.nahuatlcorpus.collector.data.catalog
 
 import io.kotest.matchers.shouldBe
-import io.kotest.matchers.types.shouldBeInstanceOf
 import kotlin.test.Test
+import kotlinx.coroutines.job
+import kotlinx.coroutines.joinAll
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.runTest
 import mx.edu.orizaba.nahuatlcorpus.collector.data.FakeBackend
@@ -11,9 +12,11 @@ import mx.edu.orizaba.nahuatlcorpus.collector.data.auth.RemoteAuthRepository
 import mx.edu.orizaba.nahuatlcorpus.collector.data.local.CatalogCacheDao
 import mx.edu.orizaba.nahuatlcorpus.collector.data.local.CatalogCacheEntity
 import mx.edu.orizaba.nahuatlcorpus.collector.data.remote.AuthorizedApi
-import mx.edu.orizaba.nahuatlcorpus.shared.jsonapi.ApiFailure
 import mx.edu.orizaba.nahuatlcorpus.shared.jsonapi.Outcome
+import mx.edu.orizaba.nahuatlcorpus.shared.jsonapi.getOrNull
 
+@org.junit.runner.RunWith(org.robolectric.RobolectricTestRunner::class)
+@org.robolectric.annotation.Config(sdk = [35])
 class RemoteCatalogRepositoryTest {
     private val backend = FakeBackend()
     private val cache = object : CatalogCacheDao {
@@ -26,31 +29,35 @@ class RemoteCatalogRepositoryTest {
     private val expected = listOf(CatalogItem("naturaleza", "Naturaleza"), CatalogItem("familia", "Familia"))
 
     @Test
-    fun listsActiveItemsInOrderAndServesTheCopyOffline() = runTest {
+    fun offlineSeedAndStaleCopyNeverWaitForRefresh() = runTest {
         val auth = RemoteAuthRepository(backend.http(), MemoryTokenStore(), StandardTestDispatcher(testScheduler)) { backend.now }
         auth.login("ana@example.org", "correcta")
-        val catalog = RemoteCatalogRepository(AuthorizedApi(backend.http(), { auth.accountId }, auth::tokensFor), cache, { nowMs })
-
-        catalog.categories() shouldBe Outcome.Success(expected)
-
-        // Fresh copy: no request at all.
         backend.requests.clear()
-        catalog.categories() shouldBe Outcome.Success(expected)
+        var online = false
+        val warnings = mutableListOf<String>()
+        val catalog = RemoteCatalogRepository(
+            AuthorizedApi(backend.http(), { auth.accountId }, auth::tokensFor), cache, { nowMs },
+            this, { online }, { warnings += it },
+        )
+        catalog.categories().getOrNull()?.first() shouldBe CatalogItem("naturaleza", "Naturaleza")
+        catalog.variants().getOrNull()?.first() shouldBe CatalogItem("zongolica-ver", "Zongolica")
+        coroutineContext.job.children.toList().joinAll()
         backend.requests shouldBe emptyList()
 
-        // Stale copy and the server is down: the copy still fills the form.
+        online = true
+        catalog.prefetch()
+        coroutineContext.job.children.toList().joinAll()
+        cache.rows.keys shouldBe setOf("variants", "categories")
+        catalog.variants().getOrNull() shouldBe listOf(CatalogItem("otra", "Otra"))
+        coroutineContext.job.children.toList().joinAll()
+        backend.requests.clear()
         nowMs += 10 * 60_000
         backend.failures["GET /api/v1/catalog/categories"] = ArrayDeque(listOf(503))
         catalog.categories() shouldBe Outcome.Success(expected)
-    }
-
-    @Test
-    fun withoutACopyAnOfflineFailureIsReported() = runTest {
-        val auth = RemoteAuthRepository(backend.http(), MemoryTokenStore(), StandardTestDispatcher(testScheduler)) { backend.now }
-        auth.login("ana@example.org", "correcta")
-        val catalog = RemoteCatalogRepository(AuthorizedApi(backend.http(), { auth.accountId }, auth::tokensFor), cache, { nowMs })
-        backend.failures["GET /api/v1/catalog/categories"] = ArrayDeque(listOf(503))
-
-        catalog.categories().shouldBeInstanceOf<Outcome.Failure<ApiFailure>>()
+        backend.requests shouldBe emptyList()
+        coroutineContext.job.children.toList().joinAll()
+        warnings shouldBe listOf("categories")
+        online = false
+        catalog.categories() shouldBe Outcome.Success(expected)
     }
 }

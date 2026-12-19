@@ -145,6 +145,7 @@ class UploadTest {
     fun theQueueUploadsOnlyWithItsOwnersSession() = runTest {
         val (auth, uploader) = signedIn()
         val dao = MemorySubmissionDao()
+        var syncs = 0
         val released = mutableListOf<String>()
         val scheduled = mutableListOf<String>()
         val queue = PersistentSubmissionQueue(
@@ -161,6 +162,7 @@ class UploadTest {
             signedInAccount = { auth.accountId },
             nowMs = { 0 },
             autoSend = { true },
+            onSubmitted = { syncs++ },
         )
         queue.enqueue(backend.userId, draft())
         queue.enqueue(backend.userId, draft()) // a second tap on "Guardar registro" is ignored
@@ -178,6 +180,7 @@ class UploadTest {
         submissions.single().state shouldBe SubmissionState.SUBMITTED
         submissions.single().publicCode shouldBe "REG-000001"
         submissions.single().kind shouldBe ContributionKind.WORD // read back from the stored snapshot
+        syncs shouldBe 1
         released shouldContainExactly listOf(contributionId)
     }
 
@@ -355,6 +358,7 @@ class UploadTest {
         val refusals = listOf(
             FakeBackend.Refusal(400, "INVALID_VALUE"),
             FakeBackend.Refusal(422, "REQUIRED_FIELD"),
+            FakeBackend.Refusal(422, "UNKNOWN_VARIANT"),
             FakeBackend.Refusal(409, "RESOURCE_ALREADY_EXISTS", """{"sameContent":false}"""),
             FakeBackend.Refusal(409, "DUPLICATE_EXPRESSION"),
             FakeBackend.Refusal(403, "INSUFFICIENT_ROLE"),
@@ -389,6 +393,28 @@ class UploadTest {
         val invalid = "invalid-id"
         newAnnouncementQueue(draft.copy(contributionId = invalid)).checkAnnouncement(ProcessResult.DONE, invalid)
         backend.requests shouldBe emptyList()
+    }
+
+    @Test
+    fun retiredVariantCanBeReplacedWithoutLosingTakes() = runTest {
+        val original = draft()
+        val (queue, _) = newAnnouncementQueue(original)
+        val account = backend.userId
+        suspend fun current() = queue.submissions(account).first().single()
+        backend.refusals[ANNOUNCE] = ArrayDeque(listOf(FakeBackend.Refusal(422, "UNKNOWN_VARIANT")))
+        queue.sendAll(account)
+        queue.process(contributionId)
+        current().state shouldBe SubmissionState.NEEDS_ATTENTION
+        current().problem shouldBe ErrorCode.UNKNOWN_VARIANT.name
+        queue.replaceVariant("other", contributionId, "otra")
+        current().state shouldBe SubmissionState.NEEDS_ATTENTION
+        queue.replaceVariant(account, contributionId, "otra")
+        current().state shouldBe SubmissionState.SAVED
+        current().metadata shouldBe original.metadata.copy(variantCode = "otra")
+        current().takes shouldBe original.confirmedTakes.sortedBy { it.number }
+        queue.sendAll(account)
+        queue.process(contributionId)
+        current().state shouldBe SubmissionState.SUBMITTED
     }
 
     private suspend fun TestScope.newAnnouncementQueue(record: RecordingDraft = draft()): Pair<PersistentSubmissionQueue, MemorySubmissionDao> {
@@ -438,6 +464,10 @@ class MemorySubmissionDao : SubmissionDao {
 
     override suspend fun pending(accountId: String) =
         rows.value.filter { it.accountId == accountId && it.state in setOf("QUEUED", "UPLOADING") }.map { it.contributionId }
+
+    override suspend fun replace(entity: SubmissionEntity) {
+        rows.value = rows.value.map { if (it.contributionId == entity.contributionId) entity else it }
+    }
 
     override suspend fun markAnnounced(contributionId: String) {
         rows.value = rows.value.map { if (it.contributionId == contributionId) it.copy(announced = true) else it }

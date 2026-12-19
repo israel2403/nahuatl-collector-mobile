@@ -40,6 +40,9 @@ interface SubmissionQueue {
 
     suspend fun retryNow(accountId: String, ids: Set<String>? = null)
     suspend fun send(accountId: String, ids: Collection<String>)
+    /** Return a rejected recording to saved items for explicit resubmission. */
+    suspend fun replaceVariant(accountId: String, id: String, code: String) = Unit
+
     suspend fun sendAll(accountId: String)
 }
 

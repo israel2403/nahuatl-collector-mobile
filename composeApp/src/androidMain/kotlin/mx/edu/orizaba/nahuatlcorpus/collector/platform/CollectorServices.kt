@@ -1,6 +1,9 @@
 package mx.edu.orizaba.nahuatlcorpus.collector.platform
 
 import android.app.NotificationManager
+import android.net.ConnectivityManager
+import android.net.NetworkCapabilities
+import android.util.Log
 import io.ktor.http.HttpMethod
 import mx.edu.orizaba.nahuatlcorpus.collector.feature.notifications.data.NotificationRead
 import mx.edu.orizaba.nahuatlcorpus.collector.feature.notifications.data.RemoteNotificationRepository
@@ -83,7 +86,15 @@ internal class CollectorServices private constructor(context: Context) {
 
     val recordAudio = CachedRecordAudio(api, app.cacheDir.absolutePath, Dispatchers.IO)
 
-    val catalog = RemoteCatalogRepository(api, database.catalogCacheDao(), { now().toEpochMilliseconds() })
+    private val connectivity = app.getSystemService(ConnectivityManager::class.java)
+    val catalog = RemoteCatalogRepository(
+        api, database.catalogCacheDao(), { now().toEpochMilliseconds() }, scope,
+        online = {
+            auth.accountId != null && connectivity?.getNetworkCapabilities(connectivity.activeNetwork)
+                ?.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED) == true
+        },
+        warn = { Log.w("Catalog", "Could not refresh $it") },
+    )
 
     val autoSend = object : AutoSendSettings {
         private val preferences = app.getSharedPreferences("submission_preferences", Context.MODE_PRIVATE)
@@ -117,6 +128,7 @@ internal class CollectorServices private constructor(context: Context) {
         nowMs = { now().toEpochMilliseconds() },
         autoSend = { id -> auth.canUpload(id) && autoSend.enabled(id) },
         canStartUploads = auth::canUpload,
+        onSubmitted = catalog::prefetch,
     )
 
     init {
@@ -143,7 +155,10 @@ internal class CollectorServices private constructor(context: Context) {
             var scheduled = emptyMap<String, Long>()
             auth.sessionStarts.collect { accounts ->
                 for ((id, generation) in accounts) {
-                    if (scheduled[id] != generation && auth.canUpload(id)) queue.resume(id)
+                    if (scheduled[id] != generation && auth.canUpload(id)) {
+                        if (id == auth.accountId) catalog.prefetch()
+                        queue.resume(id)
+                    }
                 }
                 scheduled = accounts
             }

@@ -1,5 +1,6 @@
 package mx.edu.orizaba.nahuatlcorpus.collector.feature.records
 
+import mx.edu.orizaba.nahuatlcorpus.shared.jsonapi.ErrorCode
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.CancellationException
@@ -32,6 +33,13 @@ internal data class RecordDetailState(
     val categories: Map<String, String> = emptyMap(),
     val variants: Map<String, String> = emptyMap(),
 ) {
+    val replacements: Map<String, String> get() {
+        val item = record ?: return emptyMap()
+        if (item.state != SubmissionState.NEEDS_ATTENTION || item.problem != ErrorCode.UNKNOWN_VARIANT.name ||
+            item.metadata == null) return emptyMap()
+        return variants.filterKeys { it != item.metadata.variantCode }
+    }
+
     val canSend: Boolean get() = record?.let {
         it.state == SubmissionState.SAVED || (it.state == SubmissionState.NEEDS_ATTENTION && it.canRetry)
     } == true
@@ -39,6 +47,7 @@ internal data class RecordDetailState(
 
 internal sealed interface RecordDetailIntent {
     data class Play(val number: Int) : RecordDetailIntent
+    data class ReplaceVariant(val code: String) : RecordDetailIntent
     data object Send : RecordDetailIntent
 }
 
@@ -47,7 +56,7 @@ internal data class OpenRecordSync(val id: String, val retry: Boolean)
 internal class RecordDetailViewModel(
     private val accountId: String,
     contributionId: String,
-    queue: SubmissionQueue,
+    private val queue: SubmissionQueue,
     private val player: AudioPlayer,
     private val audio: RecordAudio,
     catalog: CatalogRepository,
@@ -90,6 +99,9 @@ internal class RecordDetailViewModel(
         val current = state.value
         val record = current.record ?: return
         when (intent) {
+            is RecordDetailIntent.ReplaceVariant -> if (intent.code in current.replacements) {
+                viewModelScope.launch { queue.replaceVariant(accountId, record.contributionId, intent.code) }
+            }
             RecordDetailIntent.Send -> if (current.canSend) {
                 navigation.trySend(OpenRecordSync(record.contributionId, record.state == SubmissionState.NEEDS_ATTENTION))
             }

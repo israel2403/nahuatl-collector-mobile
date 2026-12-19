@@ -16,8 +16,9 @@ data class StoredSession(
     val accessExpiresAtMs: Long,
     val refreshToken: String,
     val refreshExpiresAtMs: Long,
+    val defaultVariant: String? = null,
 ) {
-    fun toSession(): Session = Session(accountId, fullname, email, roles)
+    fun toSession(): Session = Session(accountId, fullname, email, roles, defaultVariant)
 
     override fun toString(): String = "StoredSession(accountId=$accountId, roles=$roles)"
 

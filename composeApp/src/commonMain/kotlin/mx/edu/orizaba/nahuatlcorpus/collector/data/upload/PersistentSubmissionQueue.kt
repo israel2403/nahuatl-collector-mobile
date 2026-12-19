@@ -1,6 +1,7 @@
 package mx.edu.orizaba.nahuatlcorpus.collector.data.upload
 
 import kotlin.time.Instant
+import mx.edu.orizaba.nahuatlcorpus.shared.jsonapi.ErrorCode
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.flow.Flow
@@ -45,6 +46,7 @@ class PersistentSubmissionQueue(
     private val nowMs: () -> Long,
     private val hasSession: (String) -> Boolean,
     private val autoSend: (String) -> Boolean = { false },
+    private val onSubmitted: () -> Unit = {},
     private val canStartUploads: (String) -> Boolean = { true },
 ) : SubmissionQueue {
     private val lock = Mutex()
@@ -127,6 +129,23 @@ class PersistentSubmissionQueue(
         }
     }
 
+    override suspend fun replaceVariant(accountId: String, id: String, code: String) {
+        lock.withLock {
+            if (signedInAccount() != accountId || code.isBlank()) return
+            val row = dao.find(id) ?: return
+            if (row.accountId != accountId || row.state != SubmissionState.NEEDS_ATTENTION.name ||
+                row.problem != ErrorCode.UNKNOWN_VARIANT.name) return
+            val draft = DraftCodec.decode(row.snapshot, row.schemaVersion) ?: return
+            if (draft.metadata.variantCode == code) return
+            val corrected = draft.copy(metadata = draft.metadata.copy(variantCode = code))
+            dao.replace(row.copy(
+                snapshot = DraftCodec.encode(corrected), schemaVersion = DraftCodec.SCHEMA_VERSION,
+                state = SubmissionState.SAVED.name, problem = null, announced = false,
+            ))
+            scheduler.scheduleAnnounce(id)
+        }
+    }
+
     override suspend fun retryNow(accountId: String, ids: Set<String>?) {
         if (signedInAccount() != accountId) return
         val eligible = lock.withLock {
@@ -182,6 +201,7 @@ class PersistentSubmissionQueue(
         return when (result) {
             is UploadResult.Submitted -> {
                 dao.update(contributionId, SubmissionState.SUBMITTED.name, result.publicCode, null)
+                onSubmitted()
                 files.release(row.accountId, contributionId)
                 ProcessResult.DONE
             }

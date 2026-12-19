@@ -8,7 +8,7 @@ import mx.edu.orizaba.nahuatlcorpus.shared.jsonapi.ApiFailure
 import mx.edu.orizaba.nahuatlcorpus.shared.jsonapi.Outcome
 
 /** The signed-in account (tokens stay inside the data layer, never in UI state). */
-data class Session(val accountId: String, val fullname: String, val email: String, val roles: Set<Role>)
+data class Session(val accountId: String, val fullname: String, val email: String, val roles: Set<Role>, val defaultVariant: String? = null)
 
 internal enum class AccountProfile { CONTRIBUTOR, SPECIALIST }
 

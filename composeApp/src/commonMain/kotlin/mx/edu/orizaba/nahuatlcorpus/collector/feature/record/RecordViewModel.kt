@@ -127,6 +127,7 @@ class RecordViewModel(
     private val queue: SubmissionQueue,
 ) : ViewModel() {
     private val account = session.accountId
+    private val defaultVariant = session.defaultVariant
     private val mutableState = MutableStateFlow(RecordState())
     val state = mutableState.asStateFlow()
     private val commands = Channel<suspend () -> Unit>(Channel.UNLIMITED)
@@ -314,6 +315,7 @@ class RecordViewModel(
                         it.copy(categories = first ?: it.categories, variants = second ?: it.variants,
                             catalogLoading = false, catalogFailed = first.isNullOrEmpty() || second.isNullOrEmpty())
                     }
+                    suggestVariant()
                 }
             } catch (failure: CancellationException) {
                 throw failure
@@ -330,12 +332,20 @@ class RecordViewModel(
         return when (val result = drafts.apply(account, draft, event)) {
             is FlowResult.Moved -> {
                 mutableState.update { it.copy(draft = result.draft, problem = null, flowError = null) }
+                if (result.draft.step == FlowStep.EditingMetadata) suggestVariant()
                 true
             }
             is FlowResult.Rejected -> {
                 mutableState.update { it.copy(flowError = result.error) }
                 false
             }
+        }
+    }
+
+    private fun suggestVariant() {
+        val code = defaultVariant ?: return
+        if (state.value.variants.any { it.code == code }) {
+            edit { if (it.variantCode == null) it.copy(variantCode = code) else it }
         }
     }
 

@@ -70,6 +70,9 @@ interface SubmissionDao {
     @Query("UPDATE submissions SET state = :state, publicCode = :publicCode, problem = :problem WHERE contributionId = :contributionId")
     suspend fun update(contributionId: String, state: String, publicCode: String?, problem: String?)
 
+    @androidx.room3.Update
+    suspend fun replace(entity: SubmissionEntity)
+
     @Query("UPDATE submissions SET announced = 1 WHERE contributionId = :contributionId")
     suspend fun markAnnounced(contributionId: String)
 }

@@ -240,6 +240,7 @@ class RemoteAuthRepository(
             StoredSession(
                 accountId = userId,
                 fullname = user.fullname,
+                defaultVariant = user.defaultVariant,
                 email = user.email,
                 roles = user.roles.orEmpty().toSet(),
                 accessToken = tokens.accessToken,

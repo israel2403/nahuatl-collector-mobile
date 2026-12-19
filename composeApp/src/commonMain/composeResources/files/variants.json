@@ -1,0 +1,47 @@
+{
+  "meta": {
+    "seedVersion": 1
+  },
+  "data": [
+    {
+      "type": "variants",
+      "id": "zongolica-ver",
+      "attributes": {
+        "labelEs": "Zongolica",
+        "sortOrder": 1,
+        "active": true,
+        "region": "Veracruz"
+      }
+    },
+    {
+      "type": "variants",
+      "id": "huasteca-hgo",
+      "attributes": {
+        "labelEs": "Huasteca",
+        "sortOrder": 2,
+        "active": true,
+        "region": "Hidalgo"
+      }
+    },
+    {
+      "type": "variants",
+      "id": "sierra-pue",
+      "attributes": {
+        "labelEs": "Sierra Norte",
+        "sortOrder": 3,
+        "active": true,
+        "region": "Puebla"
+      }
+    },
+    {
+      "type": "variants",
+      "id": "otra",
+      "attributes": {
+        "labelEs": "Otra variante",
+        "sortOrder": 4,
+        "active": true,
+        "region": null
+      }
+    }
+  ]
+}

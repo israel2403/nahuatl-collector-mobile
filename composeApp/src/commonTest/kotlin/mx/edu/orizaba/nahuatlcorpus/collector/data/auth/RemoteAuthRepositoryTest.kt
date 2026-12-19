@@ -31,10 +31,12 @@ class RemoteAuthRepositoryTest {
     fun loginExposesTheProfileAndKeepsTokensOutOfTheSession() = runTest {
         val auth = repository(StandardTestDispatcher(testScheduler))
 
+        backend.defaultVariant = "otra"
         val result = auth.login(" ana@example.org ", "correcta")
 
         val session = result.shouldBeInstanceOf<Outcome.Success<Session>>().value
-        session shouldBe Session(backend.userId, "Ana López", "ana@example.org", setOf(Role.CONTRIBUTOR))
+        session shouldBe Session(backend.userId, "Ana López", "ana@example.org", setOf(Role.CONTRIBUTOR), "otra")
+        repository(StandardTestDispatcher(testScheduler)).session.value?.defaultVariant shouldBe "otra"
         auth.session.value shouldBe session
         store.value?.sessions?.get(backend.userId)?.accessToken shouldBe "access-1"
         store.value.toString().contains("access-1") shouldBe false

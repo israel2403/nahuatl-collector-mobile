@@ -37,6 +37,19 @@ import kotlin.test.*
 @OptIn(ExperimentalCoroutinesApi::class)
 class RecordViewModelTest {
     @Test
+    fun registrationVariantIsSuggestedOnlyIfListedAndNeverReplacesAChoice() = withFixture {
+        restart("retired")
+        send(RecordIntent.ContinueKind)
+        assertNull(model.state.value.draft?.metadata?.variantCode)
+        persisted = null
+        restart("otra")
+        send(RecordIntent.ContinueKind)
+        assertEquals("otra", model.state.value.draft?.metadata?.variantCode)
+        send(RecordIntent.Edit(MetadataField.VARIANT, "sierra-pue"), RecordIntent.Back, RecordIntent.ContinueKind)
+        assertEquals("sierra-pue", model.state.value.draft?.metadata?.variantCode)
+    }
+
+    @Test
     fun twentyRapidEditsUpdateImmediatelyAndSaveOnce() = withFixture {
         send(RecordIntent.ContinueKind)
         val writesBefore = writes
@@ -351,14 +364,14 @@ class RecordViewModelTest {
             override suspend fun retryNow(accountId: String, ids: Set<String>?) = Unit
         }
 
-        fun restart() {
+        fun restart(defaultVariant: String? = null) {
             owner.clear()
             owner = ViewModelStore()
-            val session = Session("account", "Demo", "demo@example.invalid", setOf(Role.CONTRIBUTOR))
+            val session = Session("account", "Demo", "demo@example.invalid", setOf(Role.CONTRIBUTOR), defaultVariant)
             model = RecordViewModel(
                 session,
                 DraftRepository(store, files, { "draft-${++sequence}" }, { 1L }),
-                DemoCatalogRepository(listOf(CatalogItem("otros", "Otros")), listOf(CatalogItem("otra", "Otra"))),
+                DemoCatalogRepository(listOf(CatalogItem("otros", "Otros")), listOf(CatalogItem("otra", "Otra"), CatalogItem("sierra-pue", "Sierra Norte"))),
                 recorder, object : TakeAnalyzer {
                     override suspend fun analyze(filePath: String) = TakeAnalysis(filePath, 1400, -6.0, quality == RecordingQuality.CLIPPED, quality, prosody)
                     override suspend fun analyzeRecording(filePath: String) = AnalyzedRecording(analyze(filePath), 125)
