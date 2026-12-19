@@ -385,5 +385,16 @@
     <string name="reminders">Recordatorios</string>
     <string name="reminders_hint">Las solicitudes de corrección siempre llegan.</string>
     <string name="reminders_error">No se pudo guardar la preferencia. Intenta de nuevo.</string>
-    <string name="retired_variant">Esta variante ya no está disponible. Elige otra en el detalle de la grabación y vuelve a enviarla. Tus audios se conservan.</string>
+    <string name="retired_variant">Esta variante ya no está disponible. Elige otra en el detalle del registro y vuelve a enviarlo. Tus audios se conservan.</string>
+    <!-- Offline indicator (phase 9c) -->
+    <string name="connectivity_offline">Sin conexión. Tus registros se guardan en este teléfono y se enviarán cuando vuelva la conexión.</string>
+    <string name="connectivity_server_unreachable">No se puede conectar con el servidor. Tus registros se guardan en este teléfono y se enviarán cuando esté disponible.</string>
+    <plurals name="pending_to_send">
+        <item quantity="one">%1$d registro por enviar</item>
+        <item quantity="other">%1$d registros por enviar</item>
+    </plurals>
+    <string name="sync_sending">Enviando %1$d de %2$d</string>
+    <string name="sync_last_sent_today">Último envío: hoy %1$s</string>
+    <string name="sync_last_sent_yesterday">Último envío: ayer %1$s</string>
+    <string name="sync_last_sent_date">Último envío: %1$s, %2$s</string>
 </resources>

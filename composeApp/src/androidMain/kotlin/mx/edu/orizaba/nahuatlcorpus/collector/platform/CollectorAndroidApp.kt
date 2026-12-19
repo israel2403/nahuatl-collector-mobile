@@ -29,6 +29,8 @@ import mx.edu.orizaba.nahuatlcorpus.collector.data.draft.DraftFiles
 import mx.edu.orizaba.nahuatlcorpus.collector.data.local.CollectorDatabase
 import mx.edu.orizaba.nahuatlcorpus.collector.data.upload.SubmissionQueue
 import mx.edu.orizaba.nahuatlcorpus.collector.data.upload.AutoSendSettings
+import mx.edu.orizaba.nahuatlcorpus.collector.data.upload.SentLog
+import mx.edu.orizaba.nahuatlcorpus.collector.data.connectivity.ConnectivityMonitor
 import mx.edu.orizaba.nahuatlcorpus.collector.data.upload.RecordAudio
 import mx.edu.orizaba.nahuatlcorpus.collector.feature.profile.AppVersion
 import mx.edu.orizaba.nahuatlcorpus.collector.feature.notifications.data.NotificationRepository
@@ -89,6 +91,8 @@ fun CollectorAndroidApp(onExit: () -> Unit) {
             single<CatalogRepository> { services.catalog }
             single<SubmissionQueue> { services.queue }
             single<AutoSendSettings> { services.autoSend }
+            single<SentLog> { services.sentLog }
+            single<ConnectivityMonitor> { services.connectivity }
             single<RecordAudio> { services.recordAudio }
             single<AudioRecorder> { AndroidAudioRecorder(context, audioScope) }
             single<TakeAnalyzer> { WavTakeAnalyzer() }

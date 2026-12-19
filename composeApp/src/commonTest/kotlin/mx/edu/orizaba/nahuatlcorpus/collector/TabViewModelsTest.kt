@@ -6,6 +6,7 @@ import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.first
 import app.cash.turbine.test
 import mx.edu.orizaba.nahuatlcorpus.collector.data.catalog.CatalogItem
 import mx.edu.orizaba.nahuatlcorpus.collector.feature.record.domain.DraftMetadata
@@ -256,6 +257,47 @@ class TabViewModelsTest {
 
     private fun saved(id: String, at: Long, kind: ContributionKind?) =
         Submission(id, id, SubmissionState.SUBMITTED, createdAt = at, kind = kind)
+
+    @Test
+    fun syncCountsTheBatchBeingSentAndShowsTheLastSendTime() = withMain { store ->
+        val queue = FakeQueue()
+        val log = MemorySentLog()
+        val model = SyncViewModel(session.accountId, queue, sentLog = log).stored(store)
+        queue.items.value = listOf(item("1", SubmissionState.QUEUED), item("2", SubmissionState.QUEUED), item("3", SubmissionState.QUEUED))
+        runCurrent()
+        assertNull(model.state.value.sending, "queued but nothing uploading yet")
+        assertNull(model.state.value.lastSentMs)
+
+        queue.items.value = listOf(item("1", SubmissionState.UPLOADING), item("2", SubmissionState.QUEUED), item("3", SubmissionState.QUEUED))
+        runCurrent()
+        assertEquals(SendProgress(1, 3), model.state.value.sending)
+
+        queue.items.value = listOf(item("1", SubmissionState.SUBMITTED), item("2", SubmissionState.SUBMITTED), item("3", SubmissionState.UPLOADING))
+        log.record(session.accountId, 1_000)
+        runCurrent()
+        assertEquals(SendProgress(3, 3), model.state.value.sending)
+        assertEquals(1_000L, model.state.value.lastSentMs)
+
+        queue.items.value = queue.items.value.map { it.copy(state = SubmissionState.SUBMITTED) }
+        runCurrent()
+        assertNull(model.state.value.sending)
+
+        // A new batch starts counting from one.
+        queue.items.value += item("4", SubmissionState.UPLOADING)
+        runCurrent()
+        assertEquals(SendProgress(1, 1), model.state.value.sending)
+    }
+
+    @Test
+    fun theSentLogKeepsTheLatestTimePerAccount() = runTest {
+        val log = MemorySentLog()
+        log.record("a", 5)
+        log.record("a", 3)
+        log.record("b", 7)
+        assertEquals(5L, log.lastSent("a").first())
+        assertEquals(7L, log.lastSent("b").first())
+        assertNull(log.lastSent("c").first())
+    }
 
     private fun item(id: String, state: SubmissionState, problem: String? = null) =
         Submission(id, id, state, problem = problem, createdAt = id.toLong())

@@ -18,6 +18,8 @@ import androidx.navigation.toRoute
 import kotlinx.coroutines.launch
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
+import mx.edu.orizaba.nahuatlcorpus.collector.core.components.ConnectivityBanner
+import mx.edu.orizaba.nahuatlcorpus.collector.data.connectivity.ConnectivityMonitor
 import mx.edu.orizaba.nahuatlcorpus.collector.core.components.*
 import mx.edu.orizaba.nahuatlcorpus.collector.core.theme.TepetlColors
 import mx.edu.orizaba.nahuatlcorpus.collector.data.auth.Session
@@ -74,6 +76,7 @@ internal fun SpecialistShell(
     val notifications = koinViewModel<NotificationsViewModel>(parameters = { parametersOf(session.accountId) })
     val notificationState by notifications.state.collectAsStateWithLifecycle()
     val inInbox = entry?.destination?.hasRoute<NotificationsDestination>() == true
+    val connectivity by koinInject<ConnectivityMonitor>().state.collectAsStateWithLifecycle()
     val review = koinInject<ReviewRepository> { parametersOf(session.accountId) }
     val scope = rememberCoroutineScope()
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { notifications.onIntent(NotificationsIntent.Foreground) }
@@ -93,8 +96,11 @@ internal fun SpecialistShell(
         containerColor = TepetlColors.surface,
         contentWindowInsets = WindowInsets(0),
         topBar = {
-            if (current != null && !inInbox) ShellTopBar(notificationState.unread) {
-                nav.navigate(NotificationsDestination) { launchSingleTop = true }
+            Column {
+                if (current != null && !inInbox) ShellTopBar(notificationState.unread) {
+                    nav.navigate(NotificationsDestination) { launchSingleTop = true }
+                }
+                ConnectivityBanner(connectivity)
             }
         },
         bottomBar = { if (current != null && !inInbox) BottomBar(SpecialistTab.entries, current, ::select) },

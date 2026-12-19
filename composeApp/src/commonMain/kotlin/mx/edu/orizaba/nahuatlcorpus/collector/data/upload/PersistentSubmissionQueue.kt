@@ -48,6 +48,8 @@ class PersistentSubmissionQueue(
     private val autoSend: (String) -> Boolean = { false },
     private val onSubmitted: () -> Unit = {},
     private val canStartUploads: (String) -> Boolean = { true },
+    /** Told when a contribution reaches the server, for "Último envío". */
+    private val sentLog: SentLog? = null,
 ) : SubmissionQueue {
     private val lock = Mutex()
 
@@ -203,6 +205,7 @@ class PersistentSubmissionQueue(
                 dao.update(contributionId, SubmissionState.SUBMITTED.name, result.publicCode, null)
                 onSubmitted()
                 files.release(row.accountId, contributionId)
+                sentLog?.record(row.accountId, nowMs())
                 ProcessResult.DONE
             }
             UploadResult.RetryLater -> {

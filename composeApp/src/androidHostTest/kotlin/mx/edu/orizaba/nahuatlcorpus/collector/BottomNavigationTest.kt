@@ -52,9 +52,15 @@ class BottomNavigationTest {
     private val tabRole = SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Tab)
     private var container: KoinApplication? = null
     private var dispatchBack: (() -> Unit)? = null
+    private val network = MutableStateFlow(true)
+    private val reachability = mx.edu.orizaba.nahuatlcorpus.collector.data.connectivity.ServerReachability()
+    private val monitorScope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + kotlinx.coroutines.Dispatchers.Main)
 
     @After
-    fun close() { container?.close() }
+    fun close() {
+        container?.close()
+        monitorScope.coroutineContext[kotlinx.coroutines.Job]?.cancel()
+    }
 
     @Test
     fun loginShowsTabsInOrderAndBackRestoresInicio() {
@@ -78,6 +84,31 @@ class BottomNavigationTest {
         tab("Inicio").assertIsSelected()
         tab("Registros").performClick()
         compose.onNodeWithText("Frase").assertIsSelected()
+    }
+
+    @Test
+    fun offlineAndUnreachableServerShowABannerAndPendingRecordsABadge() {
+        mount(submissions = listOf(Submission("1", "Ātl", SubmissionState.QUEUED, createdAt = 1),
+            Submission("2", "Tepetl", SubmissionState.SAVED, createdAt = 2)))
+        compose.onNodeWithText("Sin conexión", substring = true).assertDoesNotExist()
+        tab("Sincronizar").assert(SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, "2 registros por enviar"))
+
+        network.value = false
+        compose.waitForIdle()
+        compose.onNodeWithContentDescription("Sin conexión", substring = true).assertExists()
+            .assert(SemanticsMatcher.keyIsDefined(SemanticsProperties.LiveRegion))
+
+        network.value = true
+        compose.waitForIdle() // the reconnect clears failures counted while offline
+        reachability.failed()
+        reachability.failed()
+        compose.waitForIdle()
+        compose.onNodeWithContentDescription("Sin conexión", substring = true).assertDoesNotExist()
+        compose.onNodeWithContentDescription("No se puede conectar con el servidor", substring = true).assertExists()
+
+        reachability.succeeded()
+        compose.waitForIdle()
+        compose.onNodeWithContentDescription("No se puede conectar", substring = true).assertDoesNotExist()
     }
 
     @Test
@@ -350,6 +381,10 @@ class BottomNavigationTest {
             single<SubmissionQueue> { queue }
             single<RecordAudio> { RecordAudio { _, _, _ -> null } }
             single<AutoSendSettings> { MemoryAutoSendSettings() }
+            single<SentLog> { MemorySentLog() }
+            single {
+                mx.edu.orizaba.nahuatlcorpus.collector.data.connectivity.ConnectivityMonitor(network, reachability, monitorScope)
+            }
             single { AppVersion("0.1.0") }
         }
         val application = koinApplication { modules(appModule, platform) }
