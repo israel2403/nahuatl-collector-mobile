@@ -80,7 +80,7 @@ internal fun ReviewListScreen(state: ReviewListState, scroll: LazyListState, onI
                 }
             }
             when {
-                state.failure != null -> item { ReviewError(state.failure, refresh) }
+                state.failure != null -> item { ReviewError(state.failure, refresh, showing = state.items.isNotEmpty()) }
                 state.loading && state.items.isEmpty() -> item { ReviewLoading() }
                 state.items.isEmpty() -> item {
                     Panel { Text(stringResource(if (pending) Res.string.specialist_empty_pending else Res.string.specialist_empty_validated)) }
@@ -213,7 +213,7 @@ internal fun SpecialistHomeScreen(state: SpecialistHomeState, scroll: LazyListSt
                     }
                 }
             }
-            if (state.failure != null) item { ReviewError(state.failure, refresh) }
+            if (state.failure != null) item { ReviewError(state.failure, refresh, showing = stats != null) }
             if (stats == null && state.loading) item { ReviewLoading() }
             if (stats != null) {
                 item { ReviewGoalCard(stats.goal) }
