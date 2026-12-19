@@ -28,16 +28,33 @@ internal val SubmissionFilter.label: StringResource get() = when (this) {
 
 @Composable
 internal fun SubmissionCounts(summary: SubmissionSummary, home: Boolean = false, onFilter: ((SubmissionFilter) -> Unit)? = null) {
-    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        if (home) {
-            CountTile(summary.saved, SubmissionFilter.SAVED, TepetlColors.surfaceContainerLow, Modifier.weight(1f), onFilter)
-            CountTile(summary.pending - summary.saved, SubmissionFilter.PENDING, TepetlColors.tertiaryFixed,
-                Modifier.weight(1f), onFilter, Res.string.sending_count_label)
-        } else {
-            CountTile(summary.pending, SubmissionFilter.PENDING, TepetlColors.surfaceContainerLow, Modifier.weight(1f), onFilter)
-            CountTile(summary.withProblems, SubmissionFilter.PROBLEMS, TepetlColors.tertiaryFixed, Modifier.weight(1f), onFilter)
-        }
+    val saved: @Composable RowScope.() -> Unit = {
+        CountTile(summary.saved, SubmissionFilter.SAVED, TepetlColors.surfaceContainerLow, Modifier.weight(1f), onFilter)
+    }
+    val sending: @Composable RowScope.() -> Unit = {
+        CountTile(summary.pending - summary.saved, SubmissionFilter.PENDING, TepetlColors.surfaceContainerLow,
+            Modifier.weight(1f), onFilter, Res.string.sending_count_label)
+    }
+    val pending: @Composable RowScope.() -> Unit = {
+        CountTile(summary.pending, SubmissionFilter.PENDING, TepetlColors.surfaceContainerLow, Modifier.weight(1f), onFilter)
+    }
+    val problems: @Composable RowScope.() -> Unit = {
+        CountTile(summary.withProblems, SubmissionFilter.PROBLEMS, TepetlColors.tertiaryFixed, Modifier.weight(1f), onFilter)
+    }
+    val sent: @Composable RowScope.() -> Unit = {
         CountTile(summary.sent, SubmissionFilter.SENT, TepetlColors.secondaryContainer, Modifier.weight(1f), onFilter)
+    }
+    // Never more than three tiles in a row, so labels are not split mid-word.
+    val rows: List<List<@Composable RowScope.() -> Unit>> = when {
+        !home -> listOf(listOf(pending, problems, sent))
+        // Inicio never hides a record with a problem: it needs the contributor.
+        summary.withProblems > 0 -> listOf(listOf(saved, sending), listOf(problems, sent))
+        else -> listOf(listOf(saved, sending, sent))
+    }
+    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        rows.forEach { tiles ->
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) { tiles.forEach { it() } }
+        }
     }
 }
 

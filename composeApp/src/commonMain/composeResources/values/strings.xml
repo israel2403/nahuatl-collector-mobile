@@ -212,6 +212,7 @@
     <string name="daily_goal_phrases">Frases</string>
     <string name="daily_goal_progress">%1$d de %2$d</string>
     <string name="daily_goal_reached">Meta cumplida</string>
+    <string name="daily_goal_row_done">Cumplida: %1$d</string>
     <string name="dismiss">Cerrar</string>
     <string name="records_search_label">Buscar registros</string>
     <string name="records_search_hint">Buscar por palabra o ID</string>
@@ -389,6 +390,10 @@
     <!-- Offline indicator (phase 9c) -->
     <string name="connectivity_offline">Sin conexión. Tus registros se guardan en este teléfono y se enviarán cuando vuelva la conexión.</string>
     <string name="connectivity_server_unreachable">No se puede conectar con el servidor. Tus registros se guardan en este teléfono y se enviarán cuando esté disponible.</string>
+    <string name="connectivity_offline_manual">Sin conexión. Tus registros se guardan en este teléfono. Cuando vuelva la conexión, envíalos desde Sincronizar.</string>
+    <string name="connectivity_server_unreachable_manual">No se puede conectar con el servidor. Tus registros se guardan en este teléfono. Cuando esté disponible, envíalos desde Sincronizar.</string>
+    <string name="connectivity_offline_review">Sin conexión. Para revisar registros se necesita conexión.</string>
+    <string name="connectivity_server_unreachable_review">No se puede conectar con el servidor. Vuelve a intentarlo en unos minutos.</string>
     <plurals name="pending_to_send">
         <item quantity="one">%1$d registro por enviar</item>
         <item quantity="other">%1$d registros por enviar</item>
