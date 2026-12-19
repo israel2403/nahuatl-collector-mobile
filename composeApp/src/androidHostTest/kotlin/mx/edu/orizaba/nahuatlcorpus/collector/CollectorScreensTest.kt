@@ -2,6 +2,7 @@ package mx.edu.orizaba.nahuatlcorpus.collector
 
 import androidx.compose.runtime.mutableStateOf
 import mx.edu.orizaba.nahuatlcorpus.collector.data.upload.Submission
+import mx.edu.orizaba.nahuatlcorpus.collector.data.upload.SubmissionSummary
 import mx.edu.orizaba.nahuatlcorpus.collector.feature.records.RecordDetailIntent
 import mx.edu.orizaba.nahuatlcorpus.collector.feature.records.RecordDetailScreen
 import mx.edu.orizaba.nahuatlcorpus.collector.feature.records.RecordDetailState
@@ -26,12 +27,40 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import kotlin.test.assertEquals
+import kotlin.test.assertTrue
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], qualifiers = "es-rMX")
 class CollectorScreensTest {
     @get:Rule
     val compose = createComposeRule()
+
+    @Test
+    fun homeShowsRecordsWithAProblemAndAGoalPastItsTarget() {
+        val items = listOf(
+            Submission("1", "a", SubmissionState.SAVED), Submission("2", "b", SubmissionState.SAVED),
+            Submission("3", "c", SubmissionState.NEEDS_ATTENTION, problem = "UNKNOWN_VARIANT"),
+            Submission("4", "d", SubmissionState.SUBMITTED),
+        )
+        compose.setContent {
+            TepetlTheme {
+                mx.edu.orizaba.nahuatlcorpus.collector.feature.home.HomeScreen(
+                    mx.edu.orizaba.nahuatlcorpus.collector.feature.home.HomeState(
+                        "Ana", SubmissionSummary.of(items), mx.edu.orizaba.nahuatlcorpus.collector.feature.home.DailyGoal(words = 1, phrases = 5),
+                    ),
+                    androidx.compose.foundation.lazy.rememberLazyListState(),
+                ) {}
+            }
+        }
+        compose.onNodeWithText("1 de 5").assertExists()
+        compose.onNodeWithText("Cumplida: 5").assertExists()
+        compose.onNode(hasScrollToNodeAction()).performScrollToNode(hasText("Con problema"))
+        compose.onNodeWithText("Con problema").assertIsDisplayed()
+        // Four tiles go in two rows, so the problem tile starts below "Guardados".
+        val first = compose.onNodeWithText("Guardados").getUnclippedBoundsInRoot()
+        val problem = compose.onNodeWithText("Con problema").getUnclippedBoundsInRoot()
+        assertTrue(problem.top >= first.bottom, "problem tile should be on the second row")
+    }
 
     @Test
     fun rejectedVariantOffersReplacementInDetails() {

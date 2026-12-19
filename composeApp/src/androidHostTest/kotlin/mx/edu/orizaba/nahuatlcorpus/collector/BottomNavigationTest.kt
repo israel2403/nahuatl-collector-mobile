@@ -53,6 +53,7 @@ class BottomNavigationTest {
     private var container: KoinApplication? = null
     private var dispatchBack: (() -> Unit)? = null
     private val network = MutableStateFlow(true)
+    private val autoSend = MemoryAutoSendSettings()
     private val reachability = mx.edu.orizaba.nahuatlcorpus.collector.data.connectivity.ServerReachability()
     private val monitorScope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + kotlinx.coroutines.Dispatchers.Main)
 
@@ -95,8 +96,12 @@ class BottomNavigationTest {
 
         network.value = false
         compose.waitForIdle()
-        compose.onNodeWithContentDescription("Sin conexión", substring = true).assertExists()
+        // Auto-send is off: the banner must not promise that records send themselves.
+        compose.onNodeWithContentDescription("envíalos desde Sincronizar", substring = true).assertExists()
             .assert(SemanticsMatcher.keyIsDefined(SemanticsProperties.LiveRegion))
+        compose.runOnIdle { kotlinx.coroutines.runBlocking { autoSend.set("account", true) } }
+        compose.waitForIdle()
+        compose.onNodeWithContentDescription("se enviarán cuando vuelva la conexión", substring = true).assertExists()
 
         network.value = true
         compose.waitForIdle() // the reconnect clears failures counted while offline
@@ -380,7 +385,7 @@ class BottomNavigationTest {
             single<PushRegistrar> { PushRegistrar.Disabled }
             single<SubmissionQueue> { queue }
             single<RecordAudio> { RecordAudio { _, _, _ -> null } }
-            single<AutoSendSettings> { MemoryAutoSendSettings() }
+            single<AutoSendSettings> { autoSend }
             single<SentLog> { MemorySentLog() }
             single {
                 mx.edu.orizaba.nahuatlcorpus.collector.data.connectivity.ConnectivityMonitor(network, reachability, monitorScope)

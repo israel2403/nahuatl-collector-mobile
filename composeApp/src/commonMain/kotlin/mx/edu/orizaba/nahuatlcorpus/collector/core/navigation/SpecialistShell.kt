@@ -18,6 +18,7 @@ import androidx.navigation.toRoute
 import kotlinx.coroutines.launch
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
+import mx.edu.orizaba.nahuatlcorpus.collector.core.components.BannerAudience
 import mx.edu.orizaba.nahuatlcorpus.collector.core.components.ConnectivityBanner
 import mx.edu.orizaba.nahuatlcorpus.collector.data.connectivity.ConnectivityMonitor
 import mx.edu.orizaba.nahuatlcorpus.collector.core.components.*
@@ -100,7 +101,7 @@ internal fun SpecialistShell(
                 if (current != null && !inInbox) ShellTopBar(notificationState.unread) {
                     nav.navigate(NotificationsDestination) { launchSingleTop = true }
                 }
-                ConnectivityBanner(connectivity)
+                ConnectivityBanner(connectivity, BannerAudience.REVIEW)
             }
         },
         bottomBar = { if (current != null && !inInbox) BottomBar(SpecialistTab.entries, current, ::select) },

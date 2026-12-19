@@ -20,19 +20,29 @@ import mx.edu.orizaba.nahuatlcorpus.collector.data.connectivity.Connectivity
 import mx.edu.orizaba.nahuatlcorpus.collector.generated.resources.*
 import org.jetbrains.compose.resources.stringResource
 
+/** Who reads the banner decides what it promises: only auto-send uploads by itself. */
+internal enum class BannerAudience { AUTO_SEND, MANUAL_SEND, REVIEW }
+
 /**
  * Shown under the top bar of both shells while the platform can't be reached. An icon and a sentence
- * carry the meaning (not colour alone), and TalkBack announces each change.
+ * carry the meaning (not colour alone), and TalkBack announces each change. It uses neutral colours:
+ * the app's green means good news.
  */
 @Composable
-internal fun ConnectivityBanner(state: Connectivity, modifier: Modifier = Modifier) {
-    val message = when (state) {
-        Connectivity.ONLINE -> return
-        Connectivity.OFFLINE -> stringResource(Res.string.connectivity_offline)
-        Connectivity.SERVER_UNREACHABLE -> stringResource(Res.string.connectivity_server_unreachable)
+internal fun ConnectivityBanner(state: Connectivity, audience: BannerAudience, modifier: Modifier = Modifier) {
+    val offline = state == Connectivity.OFFLINE
+    val message = when {
+        state == Connectivity.ONLINE -> return
+        else -> stringResource(when (audience) {
+            BannerAudience.AUTO_SEND -> if (offline) Res.string.connectivity_offline else Res.string.connectivity_server_unreachable
+            BannerAudience.MANUAL_SEND ->
+                if (offline) Res.string.connectivity_offline_manual else Res.string.connectivity_server_unreachable_manual
+            BannerAudience.REVIEW ->
+                if (offline) Res.string.connectivity_offline_review else Res.string.connectivity_server_unreachable_review
+        })
     }
     Row(
-        modifier.fillMaxWidth().background(TepetlColors.secondaryContainer)
+        modifier.fillMaxWidth().background(TepetlColors.surfaceContainerHighest)
             .clearAndSetSemantics {
                 contentDescription = message
                 liveRegion = LiveRegionMode.Polite
@@ -41,7 +51,7 @@ internal fun ConnectivityBanner(state: Connectivity, modifier: Modifier = Modifi
         horizontalArrangement = Arrangement.spacedBy(12.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        SymbolIcon(Res.drawable.ms_cloud_off, tint = TepetlColors.onSecondaryContainer)
-        Text(message, color = TepetlColors.onSecondaryContainer, style = MaterialTheme.typography.bodyMedium)
+        SymbolIcon(Res.drawable.ms_cloud_off, tint = TepetlColors.onSurface)
+        Text(message, color = TepetlColors.onSurface, style = MaterialTheme.typography.bodyMedium)
     }
 }

@@ -20,6 +20,7 @@ import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import kotlinx.coroutines.launch
 import mx.edu.orizaba.nahuatlcorpus.collector.core.components.BottomBar
+import mx.edu.orizaba.nahuatlcorpus.collector.core.components.BannerAudience
 import mx.edu.orizaba.nahuatlcorpus.collector.core.components.ConnectivityBanner
 import mx.edu.orizaba.nahuatlcorpus.collector.data.connectivity.ConnectivityMonitor
 import org.koin.compose.koinInject
@@ -106,7 +107,7 @@ internal fun MainShell(
                 if (!inDetail && !inInbox) ShellTopBar(notificationState.unread) {
                     nav.navigate(NotificationsDestination) { launchSingleTop = true }
                 }
-                ConnectivityBanner(connectivity)
+                ConnectivityBanner(connectivity, if (syncState.autoSend) BannerAudience.AUTO_SEND else BannerAudience.MANUAL_SEND)
             }
         },
         bottomBar = { if (!inDetail && !inInbox) BottomBar(current, ::select, syncState.summary.pending) },

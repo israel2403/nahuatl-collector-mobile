@@ -110,7 +110,8 @@ private fun DailyGoalPanel(goal: DailyGoal) {
 
 @Composable
 private fun GoalProgress(label: String, count: Int, target: Int) {
-    val progress = stringResource(Res.string.daily_goal_progress, count, target)
+    val progress = if (count >= target) stringResource(Res.string.daily_goal_row_done, count)
+        else stringResource(Res.string.daily_goal_progress, count, target)
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
         Row(Modifier.fillMaxWidth()) {
             Text(label, Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
