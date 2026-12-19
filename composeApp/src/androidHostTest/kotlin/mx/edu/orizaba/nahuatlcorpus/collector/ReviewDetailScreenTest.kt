@@ -78,13 +78,13 @@ class ReviewDetailScreenTest {
         val state = mutableStateOf(ReviewListState(ReviewListMode.PENDING, loading = false, failure = offline,
             items = listOf(item), total = 1, totalPages = 1))
         compose.setContent { TepetlTheme { ReviewListScreen(state.value, rememberLazyListState()) {} } }
-        compose.onNodeWithText("Se muestra la última lista descargada", substring = true).assertExists()
+        compose.onNodeWithText("Se muestra la última información descargada.", substring = true).assertExists()
         compose.onNode(hasScrollToNodeAction()).performScrollToNode(hasText("Tlētl"))
         compose.onNodeWithText("Tlētl").assertExists()
 
         // Nothing downloaded yet: the usual offline error.
         compose.runOnIdle { state.value = state.value.copy(items = emptyList(), total = 0) }
-        compose.onNodeWithText("Se muestra la última lista descargada", substring = true).assertDoesNotExist()
+        compose.onNodeWithText("Se muestra la última información descargada.", substring = true).assertDoesNotExist()
     }
 
     @Test
