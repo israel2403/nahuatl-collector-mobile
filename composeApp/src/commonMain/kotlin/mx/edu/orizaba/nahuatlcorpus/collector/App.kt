@@ -1,6 +1,10 @@
 package mx.edu.orizaba.nahuatlcorpus.collector
 
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.navigation.NavDestination.Companion.hasRoute
+import androidx.navigation.compose.currentBackStackEntryAsState
+import mx.edu.orizaba.nahuatlcorpus.collector.feature.update.*
 import androidx.compose.runtime.key
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.mutableIntStateOf
@@ -48,7 +52,7 @@ internal data object RecordDestination
 internal fun App(container: KoinApplication, onExit: () -> Unit,
     inboxRequests: Flow<String> = emptyFlow(), back: @Composable (() -> Unit) -> Unit) {
     KoinIsolatedContext(container) {
-        TepetlTheme { CollectorNavigation(onExit, back, inboxRequests) }
+        TepetlTheme { CollectorNavigation(onExit, back, inboxRequests, container.koin.getOrNull()) }
     }
 }
 
@@ -77,6 +81,7 @@ internal fun collectorModules(platform: Module): List<Module> {
 @Composable
 private fun CollectorNavigation(onExit: () -> Unit, back: @Composable (() -> Unit) -> Unit,
     inboxRequests: Flow<String>,
+    updater: Updater?,
 ) {
     val auth = koinInject<AuthRepository>()
     val session by auth.session.collectAsStateWithLifecycle()
@@ -94,28 +99,33 @@ private fun CollectorNavigation(onExit: () -> Unit, back: @Composable (() -> Uni
                 }
             }
         }
-        NavHost(nav, startDestination = if (active == null) LoginDestination else MainDestination) {
-            composable<LoginDestination> {
-                val close = { if (active == null) onExit() else { nav.popBackStack(); Unit } }
-                LoginRoute(koinViewModel(), onBack = close, onSignedIn = {
-                    if (active != null) nav.popBackStack()
-                })
-            }
-            composable<MainDestination> {
-                val add = { nav.navigate(LoginDestination) { launchSingleTop = true } }
-                if (active?.profile == AccountProfile.SPECIALIST) {
-                    SpecialistShell(active, onExit, back, onAddAccount = add, inboxRequest = inboxRequest)
-                } else if (contributor != null) MainShell(
-                    contributor, onRecord = { nav.navigate(RecordDestination) { launchSingleTop = true } },
-                    onExit = onExit, back = back,
-                    onAddAccount = add, inboxRequest = inboxRequest,
-                )
-            }
-            composable<RecordDestination> {
-                if (contributor != null) {
-                    val model = koinViewModel<RecordViewModel>(key = contributor.accountId,
-                        parameters = { parametersOf(contributor) })
-                    RecordRoute(model, onExit = { nav.popBackStack() }, back = back)
+        val entry by nav.currentBackStackEntryAsState()
+        val recording = entry?.destination?.hasRoute<RecordDestination>() != false
+        val update = rememberUpdateUi(updater, recording)
+        CompositionLocalProvider(LocalUpdate provides update) {
+            NavHost(nav, startDestination = if (active == null) LoginDestination else MainDestination) {
+                composable<LoginDestination> {
+                    val close = { if (active == null) onExit() else { nav.popBackStack(); Unit } }
+                    LoginRoute(koinViewModel(), onBack = close, onSignedIn = {
+                        if (active != null) nav.popBackStack()
+                    })
+                }
+                composable<MainDestination> {
+                    val add = { nav.navigate(LoginDestination) { launchSingleTop = true } }
+                    if (active?.profile == AccountProfile.SPECIALIST) {
+                        SpecialistShell(active, onExit, back, onAddAccount = add, inboxRequest = inboxRequest)
+                    } else if (contributor != null) MainShell(
+                        contributor, onRecord = { nav.navigate(RecordDestination) { launchSingleTop = true } },
+                        onExit = onExit, back = back,
+                        onAddAccount = add, inboxRequest = inboxRequest,
+                    )
+                }
+                composable<RecordDestination> {
+                    if (contributor != null) {
+                        val model = koinViewModel<RecordViewModel>(key = contributor.accountId,
+                            parameters = { parametersOf(contributor) })
+                        RecordRoute(model, onExit = { nav.popBackStack() }, back = back)
+                    }
                 }
             }
         }

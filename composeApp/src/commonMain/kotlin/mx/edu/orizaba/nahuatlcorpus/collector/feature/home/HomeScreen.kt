@@ -7,6 +7,8 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.*
+import mx.edu.orizaba.nahuatlcorpus.collector.feature.update.LocalUpdate
+import mx.edu.orizaba.nahuatlcorpus.collector.feature.update.UpdateCard
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -34,7 +36,9 @@ internal fun HomeScreen(state: HomeState, scroll: LazyListState, onIntent: (Home
                 }
             }
         }
+        val update = LocalUpdate.current
         TabPage(scroll) {
+            if (update != null) item { UpdateCard(update.state, update.onIntent) }
             item {
                 Panel(elevation = 1.dp) {
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)) {

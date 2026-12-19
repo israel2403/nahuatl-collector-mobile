@@ -409,4 +409,16 @@
     <string name="sync_last_sent_today">Último envío: hoy %1$s</string>
     <string name="sync_last_sent_yesterday">Último envío: ayer %1$s</string>
     <string name="sync_last_sent_date">Último envío: %1$s, %2$s</string>
+    <string name="update_available">Hay una versión nueva de Tepetl</string>
+    <string name="update_action">Actualizar</string>
+    <string name="update_later">Ahora no</string>
+    <string name="update_required">Actualiza la app para seguir enviando grabaciones</string>
+    <string name="update_back">Volver a la app</string>
+    <string name="update_progress">Descargando actualización… %1$d%%</string>
+    <string name="update_ready">La actualización está lista para instalarse.</string>
+    <string name="update_offline">Conéctate a internet para descargar la actualización.</string>
+    <string name="update_error">No se pudo descargar la actualización. Inténtalo de nuevo.</string>
+    <string name="update_mismatch">No se pudo verificar el archivo. Vuelve a descargarlo.</string>
+    <string name="update_permission">Para actualizar Tepetl, permite que instale aplicaciones desde esta fuente y vuelve aquí.</string>
+    <string name="update_settings">Abrir ajustes</string>
 </resources>

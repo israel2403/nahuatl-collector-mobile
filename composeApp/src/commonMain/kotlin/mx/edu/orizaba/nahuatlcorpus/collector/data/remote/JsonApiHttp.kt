@@ -58,6 +58,7 @@ class JsonApiHttp(
     baseUrl: String,
     /** Told about every call, for the offline indicator. */
     private val reachability: ServerReachability? = null,
+    private val onUpdateRequired: () -> Unit = {},
 ) {
     private val root = baseUrl.trimEnd('/')
 
@@ -100,6 +101,10 @@ class JsonApiHttp(
             return Outcome.Failure(ApiFailure.Transient(failure::class.simpleName ?: "network"))
         }
         val document = parse(text)
+        if (status == 426 && document?.errors.orEmpty().any { it.code == "APP_UPDATE_REQUIRED" }) {
+            onUpdateRequired()
+            return Outcome.Failure(ApiFailure.Transient("HTTP 426"))
+        }
         if (status in 200..299 || status == 304) {
             if (text.isNotBlank() && document == null) return Outcome.Failure(ApiFailure.Unexpected(status, null))
             return Outcome.Success(ApiResponse(status, document, response.headers[HttpHeaders.ETag]))

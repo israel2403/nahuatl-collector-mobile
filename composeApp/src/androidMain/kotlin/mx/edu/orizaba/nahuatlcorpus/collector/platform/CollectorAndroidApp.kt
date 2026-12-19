@@ -84,11 +84,8 @@ fun CollectorAndroidApp(onExit: () -> Unit) {
             factory<ReviewRepository> { (accountId: String) -> RemoteReviewRepository(services.reviewApi, accountId) }
             factory<NotificationRepository> { (accountId: String) -> RemoteNotificationRepository(services.notificationsApi, accountId) }
             single<ReviewAudio> { services.reviewAudio }
-            single {
-                @Suppress("DEPRECATION")
-                val name = runCatching { context.packageManager.getPackageInfo(context.packageName, 0).versionName }.getOrNull()
-                AppVersion(name)
-            }
+            single { AppVersion(services.updatePlatform.versionName) }
+            single { services.updater }
             single<CatalogRepository> { services.catalog }
             single<SubmissionQueue> { services.queue }
             single<AutoSendSettings> { services.autoSend }
