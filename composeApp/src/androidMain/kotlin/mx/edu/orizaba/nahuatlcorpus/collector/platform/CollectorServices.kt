@@ -148,8 +148,11 @@ internal class CollectorServices private constructor(context: Context) {
     }
 
     private val deviceInfo = "Android ${Build.VERSION.RELEASE}; ${Build.MANUFACTURER} ${Build.MODEL}"
+    fun displayName(id: String) = auth.accounts.value.firstOrNull { it.accountId == id }?.fullname
+
     val queue = PersistentSubmissionQueue(
         dao = database.submissionDao(),
+        displayName = ::displayName,
         files = files,
         scheduler = WorkManagerUploadScheduler(app),
         uploaderFor = { id ->

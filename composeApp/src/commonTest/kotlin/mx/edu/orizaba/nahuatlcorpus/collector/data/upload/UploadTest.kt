@@ -68,6 +68,24 @@ class UploadTest {
     }
 
     @Test
+    fun exportIncludesAllUnsentStatesAcrossOwnersWithoutChangingTheQueue() = runTest {
+        val (_, queue) = grantQueue()
+        queue.exportCount().first() shouldBe 0
+        queue.enqueue("owner", draft())
+        val row = dao.rows.value.single()
+        dao.rows.value = listOf(row,
+            row.copy(contributionId = "held", accountId = "other", state = "SAVED"),
+            row.copy(contributionId = "failed", state = "NEEDS_ATTENTION"),
+            row.copy(contributionId = "expired", state = "NEEDS_ATTENTION", problem = "UPLOAD_PERIOD_ENDED"),
+            row.copy(contributionId = "sending", state = "UPLOADING"),
+            row.copy(contributionId = "sent", state = "SUBMITTED"))
+        val before = dao.rows.value
+        queue.exportCount().first() shouldBe 5
+        queue.withUnsentAudio { it } shouldBe before.dropLast(1)
+        dao.rows.value shouldBe before
+    }
+
+    @Test
     fun logoutKeepsAudioAndOwnerAndRestoresWorkWithAnAnonymousSignedGrant() = runTest {
         val (auth, queue) = grantQueue()
         auth.login("ana@example.org", "correcta")
@@ -661,6 +679,9 @@ class UploadTest {
 
 class MemorySubmissionDao : SubmissionDao {
     val rows = MutableStateFlow<List<SubmissionEntity>>(emptyList())
+
+    override fun exportCount() = rows.map { list -> list.count { it.state != "SUBMITTED" } }
+    override suspend fun exportRows() = rows.value.filter { it.state != "SUBMITTED" }
 
     override suspend fun insert(entity: SubmissionEntity): Long {
         if (rows.value.any { it.contributionId == entity.contributionId }) return -1

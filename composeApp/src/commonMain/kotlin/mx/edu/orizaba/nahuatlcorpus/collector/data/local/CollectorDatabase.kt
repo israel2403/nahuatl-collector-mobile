@@ -64,6 +64,12 @@ interface SubmissionDao {
     @Query("SELECT * FROM submissions WHERE accountId = :accountId ORDER BY createdAt")
     fun observe(accountId: String): Flow<List<SubmissionEntity>>
 
+    @Query("SELECT COUNT(*) FROM submissions WHERE state != 'SUBMITTED'")
+    fun exportCount(): Flow<Int>
+
+    @Query("SELECT * FROM submissions WHERE state != 'SUBMITTED' ORDER BY createdAt, contributionId")
+    suspend fun exportRows(): List<SubmissionEntity>
+
     /** The owner of every outstanding row except permanently expired uploads, one entry per row, for any account on this phone. */
     @Query("SELECT accountId FROM submissions WHERE state != 'SUBMITTED' AND problem IS NOT 'UPLOAD_PERIOD_ENDED'")
     fun unsentOwners(): Flow<List<String>>

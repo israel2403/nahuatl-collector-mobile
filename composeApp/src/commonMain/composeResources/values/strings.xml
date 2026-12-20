@@ -434,4 +434,14 @@
     <string name="grant_sending">Enviando grabaciones pendientes de una sesión anterior</string>
     <string name="grant_until">Puedes enviarlas hasta el %1$s.</string>
     <string name="grant_ended">Estas grabaciones ya no se pueden enviar.</string>
+    <string name="export_title">Exportar grabaciones sin enviar</string>
+    <string name="export_action">Exportar grabaciones sin enviar (%1$d)</string>
+    <string name="export_hint">Exporta una copia desde Ajustes si las necesitas.</string>
+    <string name="export_empty">No hay grabaciones sin enviar en este teléfono.</string>
+    <string name="export_scope">La copia ZIP incluye las voces, los textos y los nombres de todas las cuentas de este teléfono. Grabaciones sin enviar: %1$d. Guarda la copia en un lugar seguro. Los originales se quedan en la cola.</string>
+    <string name="export_pick">Elegir dónde guardar</string>
+    <string name="export_progress">Guardando %1$d de %2$d grabaciones…</string>
+    <string name="export_saved">Copia guardada: %1$d grabaciones.</string>
+    <string name="export_failed">No se pudo guardar la copia. Revisa el espacio disponible e inténtalo de nuevo.</string>
+    <string name="export_readme">Grabaciones sin enviar de Tepetl\n\nCada carpeta corresponde a una grabación. Su nombre indica la fecha y hora UTC y el identificador de la contribución. Los archivos WAV son las tomas originales. metadata.json contiene el texto, la traducción, los datos de la grabación y la suma SHA-256 de cada toma.\n\nPuedes entregar esta copia a tu coordinador o coordinadora. Contiene voces y nombres. Guárdala en un lugar seguro.</string>
 </resources>

@@ -54,8 +54,16 @@ class PersistentSubmissionQueue(
     /** Told when a contribution reaches the server, for "Último envío". */
     private val sentLog: SentLog? = null,
     private val grants: GrantUploader? = null,
+    private val displayName: (String) -> String? = { null },
 ) : SubmissionQueue {
     private val lock = Mutex()
+    private val audioLock = Mutex()
+
+    internal fun exportCount() = dao.exportCount()
+
+    // Uploads may finish during a copy. Keep their files alive until the reader closes them.
+    internal suspend fun <T> withUnsentAudio(read: suspend (List<SubmissionEntity>) -> T): T =
+        audioLock.withLock { read(dao.exportRows()) }
 
     private val grantLocks = mutableMapOf<String, Mutex>()
     private val deadlines = MutableStateFlow(emptyMap<String, Instant>())
@@ -86,7 +94,7 @@ class PersistentSubmissionQueue(
                     publicCode = null,
                     problem = null,
                     schemaVersion = DraftCodec.SCHEMA_VERSION,
-                    snapshot = DraftCodec.encode(archived),
+                    snapshot = DraftCodec.encode(archived.copy(displayName = displayName(accountId))),
                     createdAt = nowMs(),
                 ),
             )
@@ -261,7 +269,7 @@ class PersistentSubmissionQueue(
             is UploadResult.Submitted -> {
                 dao.update(contributionId, SubmissionState.SUBMITTED.name, result.publicCode, null)
                 onSubmitted()
-                files.release(row.accountId, contributionId)
+                withContext(NonCancellable) { audioLock.withLock { files.release(row.accountId, contributionId) } }
                 sentLog?.record(row.accountId, nowMs())
                 ProcessResult.DONE
             }

@@ -57,6 +57,7 @@ internal fun ProfileScreen(state: ProfileState, scroll: LazyListState, onIntent:
                             if (state.remindersFailed) Problem(stringResource(Res.string.reminders_error))
                         }
                         Text(stringResource(Res.string.phone_settings), style = MaterialTheme.typography.titleMedium)
+                        ExportSetting(LocalExport.current)
                         OutlinedButton(
                             onClick = { onIntent(ProfileIntent.OpenRelease) },
                             modifier = Modifier.fillMaxWidth(), enabled = !state.signingOut,

@@ -1,10 +1,9 @@
 package mx.edu.orizaba.nahuatlcorpus.collector
 
 import androidx.compose.runtime.mutableStateOf
+import mx.edu.orizaba.nahuatlcorpus.collector.feature.profile.*
 import androidx.compose.foundation.lazy.rememberLazyListState
 import mx.edu.orizaba.nahuatlcorpus.collector.data.auth.LoginFailure
-import mx.edu.orizaba.nahuatlcorpus.collector.feature.profile.ProfileScreen
-import mx.edu.orizaba.nahuatlcorpus.collector.feature.profile.ProfileState
 import mx.edu.orizaba.nahuatlcorpus.collector.data.upload.Submission
 import mx.edu.orizaba.nahuatlcorpus.collector.data.upload.SubmissionSummary
 import mx.edu.orizaba.nahuatlcorpus.collector.feature.records.RecordDetailIntent
@@ -80,6 +79,30 @@ class CollectorScreensTest {
         compose.onNodeWithText("Enviando grabaciones pendientes de una sesión anterior").assertExists()
         compose.onNodeWithText("Puedes enviarlas hasta el ", substring = true).assertExists()
         compose.onNodeWithText("Estas grabaciones ya no se pueden enviar.").assertExists()
+        compose.onNodeWithText("Exporta una copia desde Ajustes si las necesitas.").assertExists()
+        compose.onNodeWithText("Exportar grabaciones sin enviar").assertHasClickAction()
+    }
+
+    @Test
+    fun exportSettingExplainsZeroAndShowsProgressAndSavedCount() {
+        val state = mutableStateOf(ExportState())
+        compose.setContent {
+            TepetlTheme {
+                val current = state.value
+                ExportSetting(ExportEntry(current.count) { state.value = current.copy(visible = true) })
+                if (current.visible) ExportScreen(current, pick = {}) {}
+            }
+        }
+        compose.onNodeWithText("Exportar grabaciones sin enviar (0)").assertIsNotEnabled()
+        compose.onNodeWithText("No hay grabaciones sin enviar en este teléfono.").assertExists()
+        compose.runOnIdle { state.value = ExportState(count = 2) }
+        compose.onNodeWithText("Exportar grabaciones sin enviar (2)").performClick()
+        compose.onNodeWithText("Elegir dónde guardar").assertExists()
+        compose.runOnIdle { state.value = state.value.copy(total = 2, completed = 1) }
+        compose.onNodeWithText("Guardando 1 de 2 grabaciones…").assertExists()
+        compose.onNodeWithText("Cancelar").assertHasClickAction()
+        compose.runOnIdle { state.value = state.value.copy(total = null, saved = 2) }
+        compose.onNodeWithText("Copia guardada: 2 grabaciones.").assertExists()
     }
 
     @Test

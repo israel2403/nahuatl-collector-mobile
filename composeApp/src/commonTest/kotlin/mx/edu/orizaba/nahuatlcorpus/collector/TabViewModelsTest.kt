@@ -38,6 +38,40 @@ class TabViewModelsTest {
     private val session = Session("owner", "  Ana  García  ", "ana@example.invalid", setOf(Role.CONTRIBUTOR))
 
     @Test
+    fun exportTracksCountProgressSuccessFailureAndCancellation() = withMain { store ->
+        val count = MutableStateFlow(0)
+        val model = ExportViewModel(count).stored(store)
+        runCurrent()
+        assertEquals(0, model.state.value.count)
+        count.value = 2
+        runCurrent()
+        model.onIntent(ExportIntent.Open)
+        assertEquals(2, model.state.value.count)
+        val finish = CompletableDeferred<Int>()
+        model.onIntent(ExportIntent.Save { progress ->
+            progress(1, 2)
+            finish.await()
+        })
+        assertEquals(1, model.state.value.completed)
+        assertEquals(2, model.state.value.total)
+        finish.complete(2)
+        runCurrent()
+        assertEquals(2, model.state.value.saved)
+        assertNull(model.state.value.total)
+        model.onIntent(ExportIntent.Close)
+        assertFalse(model.state.value.visible)
+        model.onIntent(ExportIntent.Open)
+        model.onIntent(ExportIntent.Save { error("write failed") })
+        assertTrue(model.state.value.failed)
+        model.onIntent(ExportIntent.Save { kotlinx.coroutines.awaitCancellation() })
+        model.onIntent(ExportIntent.Cancel)
+        runCurrent()
+        assertFalse(model.state.value.failed)
+        assertNull(model.state.value.total)
+        assertNull(model.state.value.saved)
+    }
+
+    @Test
     fun groupsStatusesAndRoundsTheSentPercentage() {
         assertEquals(SubmissionSummary(0, 0, 0, 0), SubmissionSummary.of(emptyList()))
         assertEquals(SubmissionSummary(2, 1, 2, 40), SubmissionSummary.of(listOf(

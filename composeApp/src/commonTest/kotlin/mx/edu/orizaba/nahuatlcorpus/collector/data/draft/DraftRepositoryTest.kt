@@ -118,7 +118,7 @@ class DraftRepositoryTest {
         val take = legacy.confirmedTakes.single()
         val analysis = assertNotNull(take.analysis)
         analysis.prosody shouldBe null
-        DraftCodec.SCHEMA_VERSION shouldBe 3
+        DraftCodec.SCHEMA_VERSION shouldBe 4
         DraftCodec.decode(DraftCodec.encode(legacy), 2) shouldBe legacy
 
         val upgraded = legacy.copy(takes = mapOf(

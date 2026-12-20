@@ -106,6 +106,7 @@ data class RecordingDraft(
     val metadata: DraftMetadata = DraftMetadata(),
     val takes: Map<Int, DraftTake> = emptyMap(),
     val updatedAtEpochMs: Long = 0,
+    val displayName: String? = null,
 ) {
     /** Takes the contributor confirmed, in order. */
     val confirmedTakes: List<DraftTake>
