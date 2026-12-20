@@ -409,4 +409,26 @@
     <string name="sync_last_sent_today">Último envío: hoy %1$s</string>
     <string name="sync_last_sent_yesterday">Último envío: ayer %1$s</string>
     <string name="sync_last_sent_date">Último envío: %1$s, %2$s</string>
+    <string name="phone_settings">Ajustes</string>
+    <string name="release_phone">Liberar este teléfono</string>
+    <string name="release_hint">Si vas a usar tu cuenta en otro teléfono, escribe este código allá al iniciar sesión. Cambia cada hora.</string>
+    <string name="release_missing">Cierra sesión y vuelve a iniciar sesión para obtener un código.</string>
+    <string name="other_phone">Tu cuenta está abierta en otro teléfono</string>
+    <string name="other_phone_named">Tu cuenta está abierta en otro teléfono: %1$s</string>
+    <string name="other_last_seen">Última conexión: %1$s</string>
+    <string name="have_phone">Tengo el otro teléfono</string>
+    <string name="have_phone_hint">Abre Tepetl en el otro teléfono y ve a Perfil → Ajustes → Liberar este teléfono. Escribe el código aquí.</string>
+    <string name="release_code">Código de liberación</string>
+    <string name="invalid_release_code">El código no es válido o ya caducó. Revisa el código en el otro teléfono.</string>
+    <string name="lost_phone">Perdí el otro teléfono</string>
+    <string name="lost_phone_hint">Pide a tu coordinador que libere tu teléfono desde la consola. Después vuelve a iniciar sesión aquí.</string>
+    <string name="other_sign_out">También puedes cerrar sesión en el otro teléfono; tu cuenta quedará libre.</string>
+    <plurals name="other_unsent">
+        <item quantity="one">Ese teléfono tiene %1$d grabación sin enviar.</item>
+        <item quantity="other">Ese teléfono tiene %1$d grabaciones sin enviar.</item>
+    </plurals>
+    <plurals name="phone_unsent">
+        <item quantity="one">Este teléfono tiene %1$d grabación sin enviar. Se enviará cuando tenga conexión.</item>
+        <item quantity="other">Este teléfono tiene %1$d grabaciones sin enviar. Se enviarán cuando tenga conexión.</item>
+    </plurals>
 </resources>

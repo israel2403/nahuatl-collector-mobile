@@ -17,6 +17,7 @@ data class StoredSession(
     val refreshToken: String,
     val refreshExpiresAtMs: Long,
     val defaultVariant: String? = null,
+    val deviceReleaseSecret: String? = null,
 ) {
     fun toSession(): Session = Session(accountId, fullname, email, roles, defaultVariant)
 

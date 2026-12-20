@@ -16,6 +16,7 @@ import mx.edu.orizaba.nahuatlcorpus.collector.core.components.*
 import mx.edu.orizaba.nahuatlcorpus.collector.core.theme.TepetlColors
 import mx.edu.orizaba.nahuatlcorpus.collector.generated.resources.*
 import org.jetbrains.compose.resources.stringResource
+import org.jetbrains.compose.resources.pluralStringResource
 
 @Composable
 internal fun ProfileScreen(state: ProfileState, scroll: LazyListState, onIntent: (ProfileIntent) -> Unit) {
@@ -55,6 +56,11 @@ internal fun ProfileScreen(state: ProfileState, scroll: LazyListState, onIntent:
                                 color = TepetlColors.onSurfaceVariant)
                             if (state.remindersFailed) Problem(stringResource(Res.string.reminders_error))
                         }
+                        Text(stringResource(Res.string.phone_settings), style = MaterialTheme.typography.titleMedium)
+                        OutlinedButton(
+                            onClick = { onIntent(ProfileIntent.OpenRelease) },
+                            modifier = Modifier.fillMaxWidth(), enabled = !state.signingOut,
+                        ) { Text(stringResource(Res.string.release_phone)) }
                         OutlinedButton(
                             onClick = { onIntent(ProfileIntent.OpenAccounts) },
                             modifier = Modifier.fillMaxWidth(),
@@ -70,6 +76,27 @@ internal fun ProfileScreen(state: ProfileState, scroll: LazyListState, onIntent:
                 }
             }
         }
+    }
+    if (state.showRelease) {
+        val close = { onIntent(ProfileIntent.CloseRelease) }
+        AlertDialog(
+            onDismissRequest = close,
+            title = { Text(stringResource(Res.string.release_phone)) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    when {
+                        state.loadingCode -> CircularProgressIndicator()
+                        state.releaseCode == null -> Text(stringResource(Res.string.release_missing))
+                        else -> {
+                            Text(stringResource(Res.string.release_hint))
+                            Text(state.releaseCode.chunked(4).joinToString("-"), style = MaterialTheme.typography.headlineMedium)
+                        }
+                    }
+                    if (state.unsent > 0) Text(pluralStringResource(Res.plurals.phone_unsent, state.unsent, state.unsent))
+                }
+            },
+            confirmButton = { TextButton(onClick = close) { Text(stringResource(Res.string.close)) } },
+        )
     }
     if (state.showAccounts) AccountSheet(state, onIntent)
     if (state.confirmSignOut) {

@@ -55,6 +55,8 @@ class FakeBackend(var now: Instant = Instant.parse("2026-12-08T12:00:00Z")) {
         set(value) {
             if (value == null) refreshTokens.remove(userId) else refreshTokens[userId] = value
         }
+    var releaseSecret = kotlin.io.encoding.Base64.encode(ByteArray(32) { it.toByte() })
+    var sessionAttributes: JsonObject? = null
     var refreshCalls = 0
     var revoked = mutableListOf<String>()
 
@@ -91,6 +93,10 @@ class FakeBackend(var now: Instant = Instant.parse("2026-12-08T12:00:00Z")) {
 
     private fun MockRequestHandleScope.sessions(method: HttpMethod, path: String, body: ByteArray, auth: String?): HttpResponseData {
         val attributes = attributes(body)
+        sessionAttributes = attributes
+        if (attributes["releaseCode"]?.jsonPrimitive?.content == "00000000") {
+            return json(422, """{"errors":[{"status":"422","source":{"pointer":"/data/attributes/releaseCode"}}]}""")
+        }
         return when {
             method == HttpMethod.Post && path == "/api/v1/sessions" ->
                 if (attributes["password"]?.jsonPrimitive?.content != "correcta") error(401, "INVALID_CREDENTIALS")
@@ -124,6 +130,7 @@ class FakeBackend(var now: Instant = Instant.parse("2026-12-08T12:00:00Z")) {
         refreshTokens[id] = refresh
         val (name, email) = if (id == userId) "Ana López" to "ana@example.org" else "Luis García" to "luis@example.org"
         return json(status, """{"data":{"type":"sessions","id":"family","attributes":{
+            ${if (status == 201) """"deviceReleaseSecret":"$releaseSecret",""" else ""}
             "accessToken":"$access","accessTokenExpiresAt":"${now + 15.minutes}",
             "refreshToken":"$refresh","refreshTokenExpiresAt":"${now + 30.days}"},
             "relationships":{"user":{"data":{"type":"users","id":"$id"}}}},

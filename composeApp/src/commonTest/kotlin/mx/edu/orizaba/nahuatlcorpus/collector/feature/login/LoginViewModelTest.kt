@@ -1,9 +1,16 @@
 package mx.edu.orizaba.nahuatlcorpus.collector.feature.login
 
 import app.cash.turbine.test
+import kotlinx.serialization.json.jsonPrimitive
+import mx.edu.orizaba.nahuatlcorpus.collector.data.FakeBackend
+import mx.edu.orizaba.nahuatlcorpus.collector.data.MemoryTokenStore
+import mx.edu.orizaba.nahuatlcorpus.collector.data.auth.FakeSigner
+import mx.edu.orizaba.nahuatlcorpus.collector.data.auth.RemoteAuthRepository
+import mx.edu.orizaba.nahuatlcorpus.collector.data.auth.LoginFailure
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.runCurrent
@@ -26,6 +33,52 @@ import kotlin.time.Duration.Companion.seconds
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class LoginViewModelTest {
+    @Test
+    fun conflictRetryHandlesMissingMetadataWrongCodeAndSuccess() = runTest {
+        val dispatcher = StandardTestDispatcher(testScheduler)
+        Dispatchers.setMain(dispatcher)
+        try {
+            val backend = FakeBackend()
+            val auth = RemoteAuthRepository(backend.http(), MemoryTokenStore(), dispatcher, FakeSigner(), { 0 }) { backend.now }
+            val model = LoginViewModel(auth)
+            backend.refusals["POST /api/v1/sessions"] = ArrayDeque(listOf(
+                FakeBackend.Refusal(409, "DEVICE_IN_USE"),
+                FakeBackend.Refusal(409, "DEVICE_IN_USE",
+                    """{"deviceName":"Moto","lastSeenAt":"${backend.now}","pendingUploads":2}"""),
+            ))
+            suspend fun submit() {
+                model.onIntent(LoginIntent.Submit)
+                model.state.first { !it.busy }
+            }
+            suspend fun login() {
+                model.onIntent(LoginIntent.Email("ana@example.org"))
+                model.onIntent(LoginIntent.Password("correcta"))
+                submit()
+            }
+            login()
+            assertEquals(LoginFailure.DeviceInUse(null, null, 0), model.state.value.otherDevice)
+            model.onIntent(LoginIntent.CancelTransfer)
+            assertEquals("", model.state.value.password)
+            assertEquals("", model.state.value.email)
+            login()
+            val device = LoginFailure.DeviceInUse("Moto", backend.now, 2)
+            assertEquals(device, model.state.value.otherDevice)
+            model.onIntent(LoginIntent.Code("0000-0000"))
+            submit()
+            assertEquals(LoginProblem.InvalidCode, model.state.value.problem)
+            assertEquals(device, model.state.value.otherDevice)
+            model.onIntent(LoginIntent.Code(" mebd-sxej "))
+            submit()
+            assertEquals("MEBDSXEJ", backend.sessionAttributes?.get("releaseCode")?.jsonPrimitive?.content)
+            assertEquals(backend.userId, auth.accountId)
+            assertNull(model.state.value.otherDevice)
+            assertEquals("", model.state.value.password)
+            assertEquals("", model.state.value.releaseCode)
+        } finally {
+            Dispatchers.resetMain()
+        }
+    }
+
     @Test
     fun successClearsPasswordAndExposesSession() = runTest {
         Dispatchers.setMain(StandardTestDispatcher(testScheduler))

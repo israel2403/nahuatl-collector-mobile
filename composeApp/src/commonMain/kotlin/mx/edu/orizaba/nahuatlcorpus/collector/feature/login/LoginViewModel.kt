@@ -1,5 +1,8 @@
 package mx.edu.orizaba.nahuatlcorpus.collector.feature.login
 
+import mx.edu.orizaba.nahuatlcorpus.collector.data.auth.LoginFailure
+import mx.edu.orizaba.nahuatlcorpus.collector.data.auth.normalizeReleaseCode
+import mx.edu.orizaba.nahuatlcorpus.collector.data.auth.CROCKFORD
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.CancellationException
@@ -23,6 +26,8 @@ data class LoginState(
     val email: String = "",
     val password: String = "",
     val showPassword: Boolean = false,
+    val otherDevice: LoginFailure.DeviceInUse? = null,
+    val releaseCode: String = "",
     val busy: Boolean = false,
     val problem: LoginProblem? = null,
     val showHelp: Boolean = false,
@@ -34,6 +39,8 @@ data class LoginState(
 }
 
 sealed interface LoginProblem {
+    data class DeviceInUse(val device: LoginFailure.DeviceInUse) : LoginProblem
+    data object InvalidCode : LoginProblem
     data object MissingFields : LoginProblem
     data object InvalidCredentials : LoginProblem
     data object Disabled : LoginProblem
@@ -50,6 +57,10 @@ sealed interface LoginIntent {
     data class Password(val value: String) : LoginIntent {
         override fun toString() = "Password[redacted]"
     }
+    data class Code(val value: String) : LoginIntent {
+        override fun toString() = "Code[redacted]"
+    }
+    data object CancelTransfer : LoginIntent
     data object TogglePassword : LoginIntent
     data class ContinueAs(val accountId: String) : LoginIntent
     data object Submit : LoginIntent
@@ -86,6 +97,14 @@ class LoginViewModel(private val auth: AuthRepository, private val queue: Submis
 
     fun onIntent(intent: LoginIntent) {
         when (intent) {
+            LoginIntent.CancelTransfer -> mutableState.update {
+                if (it.busy) it else it.copy(email = "", password = "", showPassword = false,
+                    otherDevice = null, releaseCode = "", problem = null)
+            }
+            is LoginIntent.Code -> mutableState.update {
+                if (it.busy || it.otherDevice == null) it else it.copy(
+                    releaseCode = normalizeReleaseCode(intent.value), problem = null)
+            }
             LoginIntent.Help -> mutableState.update { it.copy(showHelp = true) }
             LoginIntent.CloseHelp -> mutableState.update { it.copy(showHelp = false) }
             LoginIntent.TogglePassword -> mutableState.update { it.copy(showPassword = !it.showPassword) }
@@ -109,13 +128,21 @@ class LoginViewModel(private val auth: AuthRepository, private val queue: Submis
             mutableState.update { it.copy(problem = LoginProblem.MissingFields) }
             return
         }
+        val code = form.releaseCode.takeIf { form.otherDevice != null }
+        if (code != null && (code.length != 8 || code.any { it !in CROCKFORD })) {
+            mutableState.update { it.copy(problem = LoginProblem.InvalidCode) }
+            return
+        }
         authenticate {
-            when (val result = auth.login(form.email.trim(), form.password)) {
+            when (val result = auth.deviceLogin(form.email.trim(), form.password, code)) {
                 is Outcome.Success -> if (result.value.profile != null) null else {
                     auth.logout()
                     LoginProblem.ContributorOnly
                 }
-                is Outcome.Failure -> result.error.asLoginProblem()
+                is Outcome.Failure -> when (val error = result.error) {
+                    is LoginFailure.DeviceInUse -> LoginProblem.DeviceInUse(error)
+                    is LoginFailure.Other -> error.error.asLoginProblem()
+                }
             }
         }
     }
@@ -133,14 +160,22 @@ class LoginViewModel(private val auth: AuthRepository, private val queue: Submis
                 LoginProblem.Unexpected
             }
             mutableState.update {
-                it.copy(busy = false, problem = problem, password = if (problem == null) "" else it.password,
-                    showPassword = if (problem == null) false else it.showPassword)
+                when (problem) {
+                    null -> it.copy(busy = false, problem = null, email = "", password = "",
+                        showPassword = false, otherDevice = null, releaseCode = "")
+                    is LoginProblem.DeviceInUse -> it.copy(busy = false, otherDevice = problem.device,
+                        showPassword = false, releaseCode = "")
+                    else -> it.copy(busy = false, problem = problem)
+                }
             }
             if (problem == null) messages.trySend(LoginEffect.SignedIn)
         }
     }
 
     private fun ApiFailure.asLoginProblem(): LoginProblem = when (this) {
+        is ApiFailure.Validation -> if (state.value.otherDevice != null &&
+            errors.any { it.source?.pointer == "/data/attributes/releaseCode" }
+        ) LoginProblem.InvalidCode else LoginProblem.Unexpected
         is ApiFailure.RateLimited -> LoginProblem.RateLimited(retryAfter?.minutesRoundedUp())
         is ApiFailure.Transient -> LoginProblem.Offline
         ApiFailure.Unauthenticated -> LoginProblem.InvalidCredentials

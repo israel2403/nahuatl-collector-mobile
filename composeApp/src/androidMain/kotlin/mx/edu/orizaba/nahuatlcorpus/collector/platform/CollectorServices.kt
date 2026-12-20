@@ -12,6 +12,7 @@ import mx.edu.orizaba.nahuatlcorpus.collector.feature.notifications.data.Notific
 import mx.edu.orizaba.nahuatlcorpus.collector.feature.notifications.data.RemoteNotificationRepository
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.first
 import android.content.Context
 import mx.edu.orizaba.nahuatlcorpus.collector.feature.review.data.RemoteReviewAudio
 import mx.edu.orizaba.nahuatlcorpus.collector.data.upload.CachedTakeDownloader
@@ -81,7 +82,11 @@ internal class CollectorServices private constructor(context: Context) {
     })
 
     val push = AndroidPush(app)
-    val auth = RemoteAuthRepository(http, KeystoreTokenStore(app), Dispatchers.IO, now, push::logoutRequest, scope)
+    val auth = RemoteAuthRepository(
+        http, KeystoreTokenStore(app), Dispatchers.IO, AndroidDeviceSigner(app),
+        pendingUploads = { id -> database.submissionDao().unsentOwners().first().count { it == id } },
+        logoutDevice = push::logoutRequest, background = scope, now = now,
+    )
     private val api = AuthorizedApi(http, { auth.accountId }, auth::tokensFor)
 
     /** The inbox serves both profiles with the active account's tokens. */

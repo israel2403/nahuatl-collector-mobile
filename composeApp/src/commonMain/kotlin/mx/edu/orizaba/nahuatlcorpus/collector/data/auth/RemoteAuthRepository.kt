@@ -2,6 +2,11 @@ package mx.edu.orizaba.nahuatlcorpus.collector.data.auth
 
 import io.ktor.http.HttpMethod
 import kotlin.time.Instant
+import kotlin.io.encoding.Base64
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.contentOrNull
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
@@ -19,6 +24,7 @@ import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.decodeFromJsonElement
 import kotlinx.serialization.json.put
 import mx.edu.orizaba.nahuatlcorpus.collector.data.remote.AccessTokens
+import mx.edu.orizaba.nahuatlcorpus.collector.data.remote.ApiResponse
 import mx.edu.orizaba.nahuatlcorpus.collector.data.remote.ApiRequest
 import mx.edu.orizaba.nahuatlcorpus.collector.data.remote.JsonApiHttp
 import mx.edu.orizaba.nahuatlcorpus.collector.data.remote.jsonApiBody
@@ -44,13 +50,12 @@ class RemoteAuthRepository(
     private val http: JsonApiHttp,
     private val store: TokenStore,
     private val io: CoroutineDispatcher,
+    private val signer: DeviceSigner,
+    private val pendingUploads: suspend (String) -> Int,
+    private val logoutDevice: () -> ApiRequest? = { null },
+    private val background: CoroutineScope? = null,
     private val now: () -> Instant,
-    private val logoutDevice: () -> ApiRequest?,
-    private val background: CoroutineScope?,
 ) : AuthRepository {
-    constructor(http: JsonApiHttp, store: TokenStore, io: CoroutineDispatcher, now: () -> Instant) :
-        this(http, store, io, now, { null }, null)
-
     private val lock = Mutex()
     private val accountLocks = mutableMapOf<String, Mutex>()
     private val stored = MutableStateFlow((store.load() ?: StoredAccounts.empty).withoutExpired())
@@ -90,9 +95,52 @@ class RemoteAuthRepository(
         true
     }
 
-    override suspend fun login(email: String, password: String): Outcome<Session, ApiFailure> {
-        val body = document { put("email", email.trim()); put("password", password) }
-        val response = http.send(ApiRequest(HttpMethod.Post, "/api/v1/sessions", jsonApiBody(body)))
+    override suspend fun currentReleaseCode(accountId: String): String? = withContext(io) {
+        val accounts = stored.value
+        if (accounts.current != accountId) return@withContext null
+        val secret = accounts.sessions[accountId]?.deviceReleaseSecret ?: return@withContext null
+        releaseCode(Base64.decode(secret), signer.deviceId, now().epochSeconds.floorDiv(3600L))
+    }
+
+    override suspend fun login(email: String, password: String): Outcome<Session, ApiFailure> =
+        signIn(email, password, null) {}
+
+    override suspend fun deviceLogin(email: String, password: String, releaseCode: String?): Outcome<Session, LoginFailure> {
+        var conflict: LoginFailure.DeviceInUse? = null
+        return when (val result = signIn(email, password, releaseCode) { conflict = it }) {
+            is Outcome.Success -> result
+            is Outcome.Failure -> Outcome.Failure(conflict ?: LoginFailure.Other(result.error))
+        }
+    }
+
+    private suspend fun signIn(
+        email: String,
+        password: String,
+        code: String?,
+        onConflict: (LoginFailure.DeviceInUse) -> Unit,
+    ): Outcome<Session, ApiFailure> {
+        val address = email.trim()
+        val body = withContext(io) {
+            val id = signer.deviceId
+            val signedAt = now().toString()
+            val proof = signer.sign(proofMessage(id, address, signedAt))
+            document {
+                put("email", address)
+                put("password", password)
+                put("deviceId", id)
+                put("deviceName", signer.name.take(80))
+                put("devicePublicKey", Base64.encode(signer.publicKey))
+                put("deviceSignedAt", signedAt)
+                put("deviceProof", Base64.encode(proof))
+                code?.let { put("releaseCode", it) }
+            }
+        }
+        val response = http.send(ApiRequest(HttpMethod.Post, "/api/v1/sessions", jsonApiBody(body))) { status, doc ->
+            // The shared error catalog currently discards unknown conflict codes.
+            if (status == 409) doc?.errors?.firstOrNull { it.code == "DEVICE_IN_USE" }?.let {
+                onConflict(deviceInUse(it.meta))
+            }
+        }
         val document = when (response) {
             is Outcome.Success -> response.value.document
             is Outcome.Failure -> return response
@@ -132,10 +180,18 @@ class RemoteAuthRepository(
     }
 
     private suspend fun revoke(ending: StoredSession) {
-        if (ending.accessExpiresAtMs > now().toEpochMilliseconds()) {
-            val body = document { put("refreshToken", ending.refreshToken) }
-            http.send(ApiRequest(HttpMethod.Delete, "/api/v1/sessions/current", jsonApiBody(body)), ending.accessToken)
+        val nowMs = now().toEpochMilliseconds()
+        // A phone may have been idle past access expiry. Renew for DELETE without restoring local state.
+        val valid = when {
+            ending.accessExpiresAtMs > nowMs -> ending
+            ending.refreshExpiresAtMs <= nowMs -> return
+            else -> {
+                val renewed = requestRefresh(ending).getOrNull() ?: return
+                parse(renewed.document)?.takeIf { it.accountId == ending.accountId } ?: return
+            }
         }
+        val body = document { put("refreshToken", valid.refreshToken) }
+        http.send(ApiRequest(HttpMethod.Delete, "/api/v1/sessions/current", jsonApiBody(body)), valid.accessToken)
     }
 
     private suspend fun mutexFor(id: String) = lock.withLock { accountLocks.getOrPut(id) { Mutex() } }
@@ -156,15 +212,23 @@ class RemoteAuthRepository(
             }
         }
 
+    private suspend fun requestRefresh(session: StoredSession): Outcome<ApiResponse, ApiFailure> {
+        val count = pendingUploads(session.accountId)
+        val body = document {
+            put("refreshToken", session.refreshToken)
+            put("pendingUploads", count.coerceAtLeast(0))
+        }
+        return http.send(ApiRequest(HttpMethod.Post, "/api/v1/sessions/refresh", jsonApiBody(body)))
+    }
+
     /** Must hold the account mutex through the network call and update. */
     private suspend fun refresh(session: StoredSession, profile: AccountProfile?): Outcome<String, ApiFailure> {
-        val body = document { put("refreshToken", session.refreshToken) }
         val id = session.accountId
-        val response = http.send(ApiRequest(HttpMethod.Post, "/api/v1/sessions/refresh", jsonApiBody(body)))
+        val response = requestRefresh(session)
         return withContext(NonCancellable) {
             when (response) {
                 is Outcome.Success -> {
-                    val renewed = parse(response.value.document)
+                    val renewed = parse(response.value.document)?.copy(deviceReleaseSecret = session.deviceReleaseSecret)
                         ?: return@withContext Outcome.Failure(ApiFailure.Unexpected(response.value.status, null))
                     if (renewed.accountId != id || renewed.roles.accountProfile() == null) {
                         lock.withLock { forget(id) }
@@ -231,13 +295,15 @@ class RemoteAuthRepository(
     private fun parse(document: JsonApiDocument?): StoredSession? {
         val data = document?.data ?: return null
         return try {
-            val resource = JsonApiJson.decodeFromJsonElement<ResourceObject<SessionAttributes>>(data)
+            val resource = sessionJson.decodeFromJsonElement<ResourceObject<SessionAttributes>>(data)
             val tokens = resource.attributes ?: return null
             val userId = resource.sessionUserId().getOrNull()?.value ?: return null
             val user = document.included.orEmpty().firstOrNull { it.type == "users" && it.id == userId }
                 ?.attributes?.let { JsonApiJson.decodeFromJsonElement<UserAttributes>(it as JsonElement) }
                 ?: return null
+            val attributes = (data as? JsonObject)?.get("attributes") as? JsonObject
             StoredSession(
+                deviceReleaseSecret = (attributes?.get("deviceReleaseSecret") as? JsonPrimitive)?.contentOrNull,
                 accountId = userId,
                 fullname = user.fullname,
                 defaultVariant = user.defaultVariant,
@@ -264,6 +330,9 @@ class RemoteAuthRepository(
     }
 
     private companion object {
+        // The shared SessionAttributes model predates deviceReleaseSecret.
+        val sessionJson = Json(JsonApiJson) { ignoreUnknownKeys = true }
+
         /** Refresh a little before expiry so a token does not expire on its way to the server. */
         const val EARLY_REFRESH_MS = 30_000L
     }

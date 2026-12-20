@@ -1,6 +1,10 @@
 package mx.edu.orizaba.nahuatlcorpus.collector
 
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.foundation.lazy.rememberLazyListState
+import mx.edu.orizaba.nahuatlcorpus.collector.data.auth.LoginFailure
+import mx.edu.orizaba.nahuatlcorpus.collector.feature.profile.ProfileScreen
+import mx.edu.orizaba.nahuatlcorpus.collector.feature.profile.ProfileState
 import mx.edu.orizaba.nahuatlcorpus.collector.data.upload.Submission
 import mx.edu.orizaba.nahuatlcorpus.collector.data.upload.SubmissionSummary
 import mx.edu.orizaba.nahuatlcorpus.collector.feature.records.RecordDetailIntent
@@ -34,6 +38,32 @@ import kotlin.test.assertTrue
 class CollectorScreensTest {
     @get:Rule
     val compose = createComposeRule()
+
+    @Test
+    fun otherPhoneShowsPendingUploadsAndAcceptsACode() {
+        var intent: LoginIntent? = null
+        val state = LoginState(otherDevice = LoginFailure.DeviceInUse("Moto", null, 2),
+            problem = LoginProblem.InvalidCode)
+        compose.setContent { TepetlTheme { LoginScreen(state) { intent = it } } }
+        compose.onNodeWithText("Tu cuenta está abierta en otro teléfono: Moto").assertExists()
+        compose.onNodeWithText("Ese teléfono tiene 2 grabaciones sin enviar.").assertExists()
+        compose.onNodeWithText("El código no es válido", substring = true).assertExists()
+        compose.onNode(hasSetTextAction()).performScrollTo().performTextInput("mebd-sxej")
+        assertEquals(LoginIntent.Code("mebd-sxej"), intent)
+        compose.onNodeWithText("Iniciar sesión").performScrollTo().performClick()
+        assertEquals(LoginIntent.Submit, intent)
+    }
+
+    @Test
+    fun releaseDialogGroupsCodeAndExplainsLegacySessions() {
+        val state = mutableStateOf(ProfileState("Ana", "ana@example.org", null, showRelease = true,
+            releaseCode = "MEBDSXEJ", unsent = 2))
+        compose.setContent { TepetlTheme { ProfileScreen(state.value, rememberLazyListState()) {} } }
+        compose.onNodeWithText("MEBD-SXEJ").assertExists()
+        compose.onNodeWithText("Este teléfono tiene 2 grabaciones sin enviar.", substring = true).assertExists()
+        compose.runOnIdle { state.value = state.value.copy(releaseCode = null) }
+        compose.onNodeWithText("Cierra sesión y vuelve a iniciar sesión", substring = true).assertExists()
+    }
 
     @Test
     fun homeShowsRecordsWithAProblemAndAGoalPastItsTarget() {

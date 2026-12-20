@@ -20,6 +20,7 @@ import kotlinx.io.files.SystemTemporaryDirectory
 import kotlinx.io.readByteArray
 import mx.edu.orizaba.nahuatlcorpus.collector.data.FakeBackend
 import mx.edu.orizaba.nahuatlcorpus.collector.data.MemoryTokenStore
+import mx.edu.orizaba.nahuatlcorpus.collector.data.auth.FakeSigner
 import mx.edu.orizaba.nahuatlcorpus.collector.data.auth.RemoteAuthRepository
 import mx.edu.orizaba.nahuatlcorpus.collector.data.local.SubmissionDao
 import mx.edu.orizaba.nahuatlcorpus.collector.data.local.SubmissionEntity
@@ -46,7 +47,7 @@ class UploadTest {
 
     private fun TestScope.signedIn(): Pair<RemoteAuthRepository, ContributionUploader> {
         val dispatcher = StandardTestDispatcher(testScheduler)
-        val auth = RemoteAuthRepository(backend.http(), MemoryTokenStore(), dispatcher) { backend.now }
+        val auth = RemoteAuthRepository(backend.http(), MemoryTokenStore(), dispatcher, FakeSigner(), { 0 }) { backend.now }
         val uploader = ContributionUploader(AuthorizedApi(backend.http(), { auth.accountId }, auth::tokensFor), dispatcher, "Android 17; Test")
         return auth to uploader
     }
@@ -189,7 +190,7 @@ class UploadTest {
     fun recordsSurviveASignInThatExpiresOfflineAndAreSentAfterSigningInAgain() = runTest {
         val dispatcher = StandardTestDispatcher(testScheduler)
         val tokens = MemoryTokenStore()
-        var auth = RemoteAuthRepository(backend.http(), tokens, dispatcher) { backend.now }
+        var auth = RemoteAuthRepository(backend.http(), tokens, dispatcher, FakeSigner(), { 0 }) { backend.now }
         auth.login("ana@example.org", "correcta")
         val dao = MemorySubmissionDao()
         val scheduled = mutableListOf<String>()
@@ -211,7 +212,7 @@ class UploadTest {
 
         // 31 days without a connection, then the app is opened again: the sign-in has expired.
         backend.now += 31.days
-        auth = RemoteAuthRepository(backend.http(), tokens, dispatcher) { backend.now }
+        auth = RemoteAuthRepository(backend.http(), tokens, dispatcher, FakeSigner(), { 0 }) { backend.now }
         auth.session.value shouldBe null
         val reopened = queue(auth)
         reopened.unsentOwners().first() shouldContainExactly listOf(backend.userId)
