@@ -56,6 +56,8 @@ class FakeBackend(var now: Instant = Instant.parse("2026-12-08T12:00:00Z")) {
             if (value == null) refreshTokens.remove(userId) else refreshTokens[userId] = value
         }
     var releaseSecret = kotlin.io.encoding.Base64.encode(ByteArray(32) { it.toByte() })
+    var grantAttributes: JsonObject? = null
+    var recordedBefore = now + 1.minutes
     var sessionAttributes: JsonObject? = null
     var refreshCalls = 0
     var revoked = mutableListOf<String>()
@@ -85,6 +87,22 @@ class FakeBackend(var now: Instant = Instant.parse("2026-12-08T12:00:00Z")) {
         failures[key]?.removeFirstOrNull()?.let { return error(it, "SERVICE_UNAVAILABLE") }
         val body = request.body.toByteArray()
         val auth = request.headers[HttpHeaders.Authorization]?.removePrefix("Bearer ")
+        if (key == "POST /api/v1/upload-grants") {
+            if (auth != null) return error(400, "UNEXPECTED_BEARER")
+            val resource = JsonApiJson.parseToJsonElement(body.decodeToString()).jsonObject.getValue("data").jsonObject
+            if (resource.getValue("type").jsonPrimitive.content != "upload-grants") return error(400, "INVALID_TYPE")
+            val attrs = attributes(body)
+            grantAttributes = attrs
+            val token = "grant-${++issued}"
+            validAccess += token
+            accessOwners[token] = attrs.getValue("userId").jsonPrimitive.content
+            return json(201, """{"data":{"type":"upload-grants","attributes":{
+                "accessToken":"$token","accessTokenExpiresAt":"${now + 15.minutes}",
+                "recordedBefore":"$recordedBefore","uploadsUntil":"${recordedBefore + 90.days}"}}}""")
+        }
+        if (auth?.startsWith("grant-") == true && !path.startsWith("/api/v1/contributions")) {
+            return error(403, "INSUFFICIENT_ROLE")
+        }
         if (path.startsWith("/api/v1/sessions")) return sessions(request.method, path, body, auth)
         if (auth == null || auth !in validAccess) return error(401, "AUTHENTICATION_REQUIRED")
         if (path.startsWith("/api/v1/contributions")) recordingAccounts += accessOwners.getValue(auth)
@@ -212,7 +230,8 @@ class FakeBackend(var now: Instant = Instant.parse("2026-12-08T12:00:00Z")) {
         JsonApiJson.parseToJsonElement(body.decodeToString()).jsonObject["data"]!!.jsonObject["attributes"]!!.jsonObject
 
     private fun MockRequestHandleScope.json(status: Int, body: String, etag: String? = null): HttpResponseData {
-        val headers = listOfNotNull(HttpHeaders.ContentType to listOf(JSON_API_MEDIA_TYPE), etag?.let { HttpHeaders.ETag to listOf(it) })
+        val headers = listOfNotNull(if (status == 429) HttpHeaders.RetryAfter to listOf("120") else null,
+            HttpHeaders.ContentType to listOf(JSON_API_MEDIA_TYPE), etag?.let { HttpHeaders.ETag to listOf(it) })
         return respond(body, HttpStatusCode.fromValue(status), headersOf(*headers.toTypedArray()))
     }
 

@@ -66,6 +66,23 @@ class CollectorScreensTest {
     }
 
     @Test
+    fun homeShowsPreviousSessionUploadsAndExpiredRecordings() {
+        val deadline = kotlin.time.Instant.parse("2026-12-09T12:00:00Z")
+        val grant = mx.edu.orizaba.nahuatlcorpus.collector.data.upload.GrantStatus(listOf(deadline), ended = true)
+        compose.setContent {
+            TepetlTheme {
+                mx.edu.orizaba.nahuatlcorpus.collector.feature.home.HomeScreen(
+                    mx.edu.orizaba.nahuatlcorpus.collector.feature.home.HomeState("Ana", grant = grant),
+                    androidx.compose.foundation.lazy.rememberLazyListState(),
+                ) {}
+            }
+        }
+        compose.onNodeWithText("Enviando grabaciones pendientes de una sesión anterior").assertExists()
+        compose.onNodeWithText("Puedes enviarlas hasta el ", substring = true).assertExists()
+        compose.onNodeWithText("Estas grabaciones ya no se pueden enviar.").assertExists()
+    }
+
+    @Test
     fun homeShowsRecordsWithAProblemAndAGoalPastItsTarget() {
         val items = listOf(
             Submission("1", "a", SubmissionState.SAVED), Submission("2", "b", SubmissionState.SAVED),

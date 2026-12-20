@@ -29,6 +29,8 @@ data class StoredSession(
 data class StoredAccounts(
     val current: String?,
     val sessions: Map<String, StoredSession>,
+    /** Account-wide Retry-After, or Long.MAX_VALUE until the next successful sign-in. */
+    val grantPauses: Map<String, Long> = emptyMap(),
 ) {
     override fun toString(): String = "StoredAccounts[redacted]"
 

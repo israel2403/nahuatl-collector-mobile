@@ -46,6 +46,7 @@ internal fun SyncScreen(
         // One item, so the focus scroll positions above stay the same.
         item {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                GrantNotice(state.grant)
                 SubmissionCounts(state.summary)
                 state.sending?.let { Text(stringResource(Res.string.sync_sending, it.current, it.total)) }
                 state.lastSentMs?.let { Text(lastSentText(it)) }

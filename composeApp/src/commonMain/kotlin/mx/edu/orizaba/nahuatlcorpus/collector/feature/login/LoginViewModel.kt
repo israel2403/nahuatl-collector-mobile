@@ -3,6 +3,7 @@ package mx.edu.orizaba.nahuatlcorpus.collector.feature.login
 import mx.edu.orizaba.nahuatlcorpus.collector.data.auth.LoginFailure
 import mx.edu.orizaba.nahuatlcorpus.collector.data.auth.normalizeReleaseCode
 import mx.edu.orizaba.nahuatlcorpus.collector.data.auth.CROCKFORD
+import mx.edu.orizaba.nahuatlcorpus.collector.data.upload.GrantStatus
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.CancellationException
@@ -32,8 +33,9 @@ data class LoginState(
     val problem: LoginProblem? = null,
     val showHelp: Boolean = false,
     val accounts: List<Session> = emptyList(),
-    /** Records on this phone whose account is no longer signed in; they are sent after signing in again. */
+    /** Records on this phone whose account is no longer signed in. */
     val unsentWithoutSession: Int = 0,
+    val grant: GrantStatus = GrantStatus(),
 ) {
     override fun toString() = "LoginState[redacted]"
 }
@@ -86,6 +88,9 @@ class LoginViewModel(private val auth: AuthRepository, private val queue: Submis
             }
         }
         queue?.let { records ->
+            viewModelScope.launch {
+                records.grantStatus().collect { grant -> mutableState.update { it.copy(grant = grant) } }
+            }
             viewModelScope.launch {
                 combine(records.unsentOwners(), auth.accounts) { owners, accounts ->
                     val signedIn = accounts.map { it.accountId }.toSet()

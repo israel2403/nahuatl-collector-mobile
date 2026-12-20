@@ -3,6 +3,7 @@ package mx.edu.orizaba.nahuatlcorpus.collector.feature.home
 import mx.edu.orizaba.nahuatlcorpus.collector.data.storage.StorageInfo
 import mx.edu.orizaba.nahuatlcorpus.collector.data.storage.StorageStatus
 import mx.edu.orizaba.nahuatlcorpus.collector.data.storage.storageStatus
+import mx.edu.orizaba.nahuatlcorpus.collector.data.upload.GrantStatus
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.CancellationException
@@ -27,6 +28,7 @@ internal data class HomeState(
     val goal: DailyGoal = DailyGoal(),
     val sendFailed: Boolean = false,
     val storage: StorageStatus? = null,
+    val grant: GrantStatus = GrantStatus(),
 )
 
 internal sealed interface HomeIntent {
@@ -53,8 +55,8 @@ internal class HomeViewModel(
 
     private val sendFailed = MutableStateFlow(false)
     private val space = storageStatus(storage, session.accountId, queue.submissions(session.accountId))
-    val state = combine(queue.submissions(session.accountId), day, sendFailed, space) { items, range, failed, space ->
-        initial.copy(summary = SubmissionSummary.of(items), goal = DailyGoal.of(items, range), sendFailed = failed, storage = space)
+    val state = combine(queue.submissions(session.accountId), day, sendFailed, space, queue.grantStatus()) { items, range, failed, space, grant ->
+        initial.copy(summary = SubmissionSummary.of(items), goal = DailyGoal.of(items, range), sendFailed = failed, storage = space, grant = grant)
     }.stateIn(viewModelScope, SharingStarted.Eagerly, initial)
 
     fun sendPending() = viewModelScope.launch {

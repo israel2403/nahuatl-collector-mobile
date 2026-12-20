@@ -5,6 +5,9 @@ import mx.edu.orizaba.nahuatlcorpus.shared.jsonapi.ErrorCode
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.sync.Mutex
@@ -50,8 +53,24 @@ class PersistentSubmissionQueue(
     private val canStartUploads: (String) -> Boolean = { true },
     /** Told when a contribution reaches the server, for "Último envío". */
     private val sentLog: SentLog? = null,
+    private val grants: GrantUploader? = null,
 ) : SubmissionQueue {
     private val lock = Mutex()
+
+    private val grantLocks = mutableMapOf<String, Mutex>()
+    private val deadlines = MutableStateFlow(emptyMap<String, Instant>())
+
+    override fun grantStatus() = combine(deadlines, dao.hasEndedUploads()) { active, ended ->
+        GrantStatus(active.values.distinct().sorted(), ended)
+    }
+
+    /** Restore previously authorized uploads even when no session survived. */
+    suspend fun resumeReleased() {
+        if (grants == null) return
+        for (owner in dao.unsentOwners().first().distinct()) {
+            if (!hasSession(owner)) dao.pending(owner).forEach(scheduler::schedule)
+        }
+    }
 
     override suspend fun enqueue(accountId: String, draft: RecordingDraft) {
         val newState = lock.withLock {
@@ -187,22 +206,58 @@ class PersistentSubmissionQueue(
         if (state(row.state) !in setOf(SubmissionState.QUEUED, SubmissionState.UPLOADING)) {
             return ProcessResult.DONE
         }
-        // Waits for its owner; [resume] schedules it again at their next sign-in.
-        if (!hasSession(row.accountId)) return ProcessResult.DONE
+        if (!hasSession(row.accountId) && grants == null) return ProcessResult.DONE
         val draft = DraftCodec.decode(row.snapshot, row.schemaVersion)
         if (draft == null) {
             dao.update(contributionId, SubmissionState.NEEDS_ATTENTION.name, null, "UNREADABLE_DRAFT")
             return ProcessResult.DONE
         }
-        dao.update(contributionId, SubmissionState.UPLOADING.name, null, null)
-        val result = try {
-            uploaderFor(row.accountId).upload(draft, Instant.fromEpochMilliseconds(row.createdAt).toString())
+        val owner = row.accountId
+        val recordedAt = Instant.fromEpochMilliseconds(row.createdAt)
+        try {
+            if (hasSession(owner)) {
+                dao.update(contributionId, SubmissionState.UPLOADING.name, null, null)
+                val result = uploaderFor(owner).upload(draft, recordedAt.toString())
+                if (result != UploadResult.SignedOut || hasSession(owner) || grants == null) {
+                    return finish(row, result)
+                }
+            }
+            val fallback = grants ?: return ProcessResult.DONE
+            // A terminal refusal covers all pending rows. Re-read after waiting for a sibling worker.
+            val mutex = lock.withLock { grantLocks.getOrPut(owner) { Mutex() } }
+            return mutex.withLock {
+                val current = dao.find(contributionId) ?: return@withLock ProcessResult.DONE
+                if (state(current.state) !in setOf(SubmissionState.QUEUED, SubmissionState.UPLOADING)) {
+                    return@withLock ProcessResult.DONE
+                }
+                dao.update(contributionId, SubmissionState.UPLOADING.name, null, null)
+                val result = fallback.upload(owner, draft, recordedAt) { until ->
+                    deadlines.update { it + (contributionId to until) }
+                }
+                if (result == UploadResult.SignedOut && hasSession(owner)) {
+                    finish(row, uploaderFor(owner).upload(draft, recordedAt.toString()))
+                } else finish(row, result)
+            }
         } catch (failure: Exception) {
-            // Includes cancellation (job stopped by the system): the row must not stay UPLOADING.
-            dao.update(contributionId, SubmissionState.QUEUED.name, null, null)
+            // Cancellation must not leave an upload running or overwrite a terminal result.
+            withContext(NonCancellable) {
+                if (dao.find(contributionId)?.state == SubmissionState.UPLOADING.name) {
+                    dao.update(contributionId, SubmissionState.QUEUED.name, null, null)
+                }
+            }
             throw failure
+        } finally {
+            deadlines.update { it - contributionId }
         }
+    }
+
+    private suspend fun finish(row: SubmissionEntity, result: UploadResult): ProcessResult {
+        val contributionId = row.contributionId
         return when (result) {
+            UploadResult.PeriodEnded -> {
+                dao.endUploads(row.accountId)
+                ProcessResult.DONE
+            }
             is UploadResult.Submitted -> {
                 dao.update(contributionId, SubmissionState.SUBMITTED.name, result.publicCode, null)
                 onSubmitted()

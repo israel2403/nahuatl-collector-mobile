@@ -68,7 +68,7 @@
     <string name="discard_hint">Se eliminarán el borrador y las tomas que contiene.</string>
     <string name="sign_out">Cerrar sesión</string>
     <string name="sign_out_hint">Podrás continuar tu borrador al volver a iniciar sesión.</string>
-    <string name="pending_logout">Tienes %1$d registros sin enviar en este teléfono. Se enviarán cuando vuelvas a iniciar sesión.</string>
+    <string name="pending_logout">Tienes %1$d registros sin enviar en este teléfono. Los que ya pusiste en cola se seguirán enviando.</string>
     <string name="switch_account">Cambiar de cuenta</string>
     <string name="add_account">Agregar otra cuenta</string>
     <string name="continue_as">Continuar como %1$s</string>
@@ -431,4 +431,7 @@
         <item quantity="one">Este teléfono tiene %1$d grabación sin enviar. Se enviará cuando tenga conexión.</item>
         <item quantity="other">Este teléfono tiene %1$d grabaciones sin enviar. Se enviarán cuando tenga conexión.</item>
     </plurals>
+    <string name="grant_sending">Enviando grabaciones pendientes de una sesión anterior</string>
+    <string name="grant_until">Puedes enviarlas hasta el %1$s.</string>
+    <string name="grant_ended">Estas grabaciones ya no se pueden enviar.</string>
 </resources>

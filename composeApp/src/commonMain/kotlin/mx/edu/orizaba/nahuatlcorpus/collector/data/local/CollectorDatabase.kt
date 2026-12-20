@@ -64,12 +64,19 @@ interface SubmissionDao {
     @Query("SELECT * FROM submissions WHERE accountId = :accountId ORDER BY createdAt")
     fun observe(accountId: String): Flow<List<SubmissionEntity>>
 
-    /** The owner of every row not yet on the server, one entry per row, for any account on this phone. */
-    @Query("SELECT accountId FROM submissions WHERE state != 'SUBMITTED'")
+    /** The owner of every outstanding row except permanently expired uploads, one entry per row, for any account on this phone. */
+    @Query("SELECT accountId FROM submissions WHERE state != 'SUBMITTED' AND problem IS NOT 'UPLOAD_PERIOD_ENDED'")
     fun unsentOwners(): Flow<List<String>>
 
     @Query("SELECT contributionId FROM submissions WHERE accountId = :accountId AND state IN ('QUEUED', 'UPLOADING')")
     suspend fun pending(accountId: String): List<String>
+
+    @Query("SELECT EXISTS(SELECT 1 FROM submissions WHERE problem = 'UPLOAD_PERIOD_ENDED')")
+    fun hasEndedUploads(): Flow<Boolean>
+
+    @Query("UPDATE submissions SET state = 'NEEDS_ATTENTION', problem = 'UPLOAD_PERIOD_ENDED' " +
+        "WHERE accountId = :accountId AND state IN ('QUEUED', 'UPLOADING')")
+    suspend fun endUploads(accountId: String)
 
     @Query("UPDATE submissions SET state = :state, publicCode = :publicCode, problem = :problem WHERE contributionId = :contributionId")
     suspend fun update(contributionId: String, state: String, publicCode: String?, problem: String?)

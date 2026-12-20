@@ -47,6 +47,7 @@ import mx.edu.orizaba.nahuatlcorpus.collector.data.remote.AuthorizedApi
 import mx.edu.orizaba.nahuatlcorpus.collector.data.upload.CachedRecordAudio
 import mx.edu.orizaba.nahuatlcorpus.collector.data.remote.JsonApiHttp
 import mx.edu.orizaba.nahuatlcorpus.collector.data.upload.ContributionUploader
+import mx.edu.orizaba.nahuatlcorpus.collector.data.upload.GrantUploader
 import mx.edu.orizaba.nahuatlcorpus.collector.data.upload.AutoSendSettings
 import mx.edu.orizaba.nahuatlcorpus.collector.data.upload.PersistentSubmissionQueue
 import mx.edu.orizaba.nahuatlcorpus.collector.data.upload.SubmissionFiles
@@ -146,6 +147,7 @@ internal class CollectorServices private constructor(context: Context) {
         }
     }
 
+    private val deviceInfo = "Android ${Build.VERSION.RELEASE}; ${Build.MANUFACTURER} ${Build.MODEL}"
     val queue = PersistentSubmissionQueue(
         dao = database.submissionDao(),
         files = files,
@@ -153,10 +155,11 @@ internal class CollectorServices private constructor(context: Context) {
         uploaderFor = { id ->
             ContributionUploader(
                 AuthorizedApi(http, auth.contributorTokensFor(id)), Dispatchers.IO,
-                "Android ${Build.VERSION.RELEASE}; ${Build.MANUFACTURER} ${Build.MODEL}",
+                deviceInfo,
             )
         },
         hasSession = auth::canUpload,
+        grants = GrantUploader(auth, http, Dispatchers.IO, deviceInfo),
         signedInAccount = { auth.accountId?.takeIf(auth::canUpload) },
         nowMs = { now().toEpochMilliseconds() },
         autoSend = { id -> auth.canUpload(id) && autoSend.enabled(id) },
@@ -188,6 +191,7 @@ internal class CollectorServices private constructor(context: Context) {
         scope.launch {
             var scheduled = emptyMap<String, Long>()
             auth.sessionStarts.collect { accounts ->
+                queue.resumeReleased()
                 for ((id, generation) in accounts) {
                     if (scheduled[id] != generation && auth.canUpload(id)) {
                         if (id == auth.accountId) catalog.prefetch()

@@ -58,6 +58,9 @@ class TabViewModelsTest {
         val queue = FakeQueue()
         val home = HomeViewModel(session, queue).stored(store)
         assertEquals("Ana", home.state.value.firstName)
+        queue.grant.value = queue.grant.value.copy(deadlines = listOf(kotlin.time.Instant.fromEpochMilliseconds(5000)))
+        runCurrent()
+        assertEquals(queue.grant.value, home.state.value.grant)
         queue.items.value = listOf(item("1", SubmissionState.QUEUED))
         runCurrent()
         assertEquals(1, home.state.value.summary.pending)
@@ -265,6 +268,9 @@ class TabViewModelsTest {
         val model = SyncViewModel(session.accountId, queue, sentLog = log).stored(store)
         queue.items.value = listOf(item("1", SubmissionState.QUEUED), item("2", SubmissionState.QUEUED), item("3", SubmissionState.QUEUED))
         runCurrent()
+        queue.grant.value = queue.grant.value.copy(ended = true)
+        runCurrent()
+        assertTrue(model.state.value.grant.ended)
         assertNull(model.state.value.sending, "queued but nothing uploading yet")
         assertNull(model.state.value.lastSentMs)
 
@@ -468,6 +474,8 @@ class TabViewModelsTest {
     }
 
     private class FakeQueue : SubmissionQueue {
+        val grant = MutableStateFlow(mx.edu.orizaba.nahuatlcorpus.collector.data.upload.GrantStatus())
+        override fun grantStatus() = grant
         var replacement: String? = null
         override suspend fun replaceVariant(accountId: String, id: String, code: String) { replacement = code }
 

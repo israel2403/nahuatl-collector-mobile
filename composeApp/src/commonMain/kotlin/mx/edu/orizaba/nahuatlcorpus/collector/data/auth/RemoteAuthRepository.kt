@@ -14,6 +14,7 @@ import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
@@ -57,6 +58,7 @@ class RemoteAuthRepository(
     private val now: () -> Instant,
 ) : AuthRepository {
     private val lock = Mutex()
+    private val grants = MutableStateFlow(emptyMap<String, GrantResult.Granted>())
     private val accountLocks = mutableMapOf<String, Mutex>()
     private val stored = MutableStateFlow((store.load() ?: StoredAccounts.empty).withoutExpired())
     private val current = MutableStateFlow(stored.value.currentSession())
@@ -153,7 +155,9 @@ class RemoteAuthRepository(
         mutexFor(signedIn.accountId).withLock {
             lock.withLock {
                 val accounts = stored.value
-                persist(StoredAccounts(signedIn.accountId, accounts.sessions + (signedIn.accountId to signedIn)))
+                val id = signedIn.accountId
+                persist(StoredAccounts(id, accounts.sessions + (id to signedIn), accounts.grantPauses - id))
+                grants.update { it - id }
                 updateUploadStart(signedIn)
             }
         }
@@ -212,6 +216,36 @@ class RemoteAuthRepository(
             }
         }
 
+    /** Wait for logout (including DELETE) and serialize grant requests with login and refresh. */
+    internal suspend fun uploadGrant(id: String, rejected: GrantResult.Granted?): GrantResult =
+        mutexFor(id).withLock {
+            if (hasSession(id)) return@withLock GrantResult.NeedSession
+            val time = now()
+            val pause = stored.value.grantPauses[id]
+            if (pause == Long.MAX_VALUE) return@withLock GrantResult.NeedSession
+            if (pause != null && pause > time.toEpochMilliseconds()) return@withLock GrantResult.Retry
+            val cached = grants.value[id]
+            if (cached != null && cached !== rejected && time < cached.expires && time < cached.until) {
+                return@withLock cached
+            }
+            grants.update { it - id }
+            when (val result = withContext(io) { http.requestGrant(id, signer, now()) }) {
+                is GrantResult.Granted -> {
+                    if (result.expires <= now() || result.until <= now()) return@withLock GrantResult.Retry
+                    grants.update { it + (id to result) }
+                    result
+                }
+                is GrantResult.Pause -> {
+                    lock.withLock {
+                        val accounts = stored.value
+                        persist(accounts.copy(grantPauses = accounts.grantPauses + (id to result.untilMs)))
+                    }
+                    if (result.untilMs == Long.MAX_VALUE) GrantResult.NeedSession else GrantResult.Retry
+                }
+                else -> result
+            }
+        }
+
     private suspend fun requestRefresh(session: StoredSession): Outcome<ApiResponse, ApiFailure> {
         val count = pendingUploads(session.accountId)
         val body = document {
@@ -267,7 +301,7 @@ class RemoteAuthRepository(
         val accounts = stored.value
         val remaining = accounts.sessions - id
         val next = accounts.current?.takeUnless { it == id } ?: remaining.keys.firstOrNull { hasSession(it) }
-        persist(StoredAccounts(next, remaining))
+        persist(accounts.copy(current = next, sessions = remaining))
         starts.value = starts.value - id
     }
 
@@ -284,7 +318,7 @@ class RemoteAuthRepository(
     private fun StoredAccounts.withoutExpired(): StoredAccounts {
         val nowMs = now().toEpochMilliseconds()
         val valid = sessions.filterValues { it.refreshExpiresAtMs > nowMs && it.roles.accountProfile() != null }
-        return StoredAccounts(current?.takeIf { it in valid } ?: valid.keys.firstOrNull(), valid)
+        return copy(current = current?.takeIf { it in valid } ?: valid.keys.firstOrNull(), sessions = valid)
     }
 
     private fun StoredAccounts.profiles() =

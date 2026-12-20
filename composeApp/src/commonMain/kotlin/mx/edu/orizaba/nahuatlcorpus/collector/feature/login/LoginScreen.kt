@@ -85,7 +85,8 @@ internal fun LoginScreen(state: LoginState, onBack: () -> Unit = {}, onIntent: (
     Page(title = null, back = onBack, white = true, spacing = 0.dp) {
         Title(stringResource(Res.string.login), stringResource(Res.string.tagline), centered = true)
         Spacer(Modifier.height(32.dp))
-        if (state.unsentWithoutSession > 0) {
+        GrantNotice(state.grant)
+        if (state.unsentWithoutSession > 0 && state.grant.deadlines.isEmpty()) {
             Text(
                 pluralStringResource(Res.plurals.login_unsent, state.unsentWithoutSession, state.unsentWithoutSession),
                 Modifier.fillMaxWidth().background(TepetlColors.surfaceContainerHighest, MaterialTheme.shapes.small)

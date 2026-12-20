@@ -139,8 +139,10 @@ class LoginViewModelTest {
                 override suspend fun login(email: String, password: String): Outcome<Session, ApiFailure> = error("unused")
                 override suspend fun logout() = Unit
             }
+            val status = MutableStateFlow(mx.edu.orizaba.nahuatlcorpus.collector.data.upload.GrantStatus())
             val owners = MutableStateFlow(listOf("expired", "expired", "saved"))
             val queue = object : SubmissionQueue {
+                override fun grantStatus() = status
                 override fun unsentOwners() = owners
                 override suspend fun enqueue(accountId: String, draft: RecordingDraft) = Unit
                 override fun submissions(accountId: String) = MutableStateFlow(emptyList<Submission>())
@@ -150,6 +152,9 @@ class LoginViewModelTest {
             }
             val model = LoginViewModel(auth, queue)
             runCurrent()
+            status.value = status.value.copy(ended = true)
+            runCurrent()
+            assertEquals(true, model.state.value.grant.ended)
             assertEquals(2, model.state.value.unsentWithoutSession, "the signed-in account's record is not counted")
 
             signedIn.value = emptyList()
