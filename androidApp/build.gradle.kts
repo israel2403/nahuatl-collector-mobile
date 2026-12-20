@@ -21,6 +21,12 @@ val firebase = file("google-services.json").takeIf { it.isFile }?.let { file ->
         "fcmApiKey" to requireNotNull(key["current_key"]).toString())
 }.orEmpty()
 
+// Release signing: the permanent key lives outside the repo (~/.tepetl), and its path and password come
+// from ~/.gradle/gradle.properties (tepetl.release.*). Every update must be signed with this same key.
+val releaseStoreFile = providers.gradleProperty("tepetl.release.storeFile").orNull?.takeIf(String::isNotBlank)
+val releaseStorePassword = providers.gradleProperty("tepetl.release.storePassword").orNull?.takeIf(String::isNotBlank)
+val releaseKeyAlias = providers.gradleProperty("tepetl.release.keyAlias").orNull?.takeIf(String::isNotBlank)
+
 android {
     namespace = "mx.edu.orizaba.nahuatlcorpus.collector"
     compileSdk = libs.versions.android.compileSdk.get().toInt()
@@ -30,8 +36,8 @@ android {
         applicationId = "mx.edu.orizaba.nahuatlcorpus.collector"
         minSdk = libs.versions.android.minSdk.get().toInt()
         targetSdk = libs.versions.android.targetSdk.get().toInt()
-        versionCode = 1
-        versionName = "0.1.0"
+        versionCode = 2
+        versionName = "0.2.0"
         for (key in listOf("fcmAppId", "fcmSender", "fcmProject", "fcmApiKey")) {
             manifestPlaceholders[key] = firebase[key] ?: "disabled"
         }
@@ -42,15 +48,37 @@ android {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
     }
+    signingConfigs {
+        if (releaseStoreFile != null && releaseStorePassword != null && releaseKeyAlias != null) {
+            create("release") {
+                storeFile = file(releaseStoreFile)
+                storePassword = releaseStorePassword
+                keyAlias = releaseKeyAlias
+                keyPassword = releaseStorePassword  // PKCS12: one password
+            }
+        }
+    }
     buildTypes {
         debug {
             // Local stack: ./gradlew :androidApp:assembleDebug -Pcollector.apiBaseUrl=http://localhost:8088 (after adb reverse tcp:8088 tcp:8088)
             providers.gradleProperty("collector.apiBaseUrl").orNull?.let { manifestPlaceholders["apiBaseUrl"] = it }
         }
         release {
-            isMinifyEnabled = true
+            // Shrinking stays off until a release build with R8 has been tested on a phone (serialization, Room).
+            isMinifyEnabled = false
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"))
+            // Never fall back to the debug key: an APK signed with another key could not update the installed app.
+            signingConfig = signingConfigs.findByName("release")
         }
+    }
+}
+
+gradle.taskGraph.whenReady {
+    if (allTasks.any { it.project == project && it.name.contains("Release") && it.name.startsWith("package") } &&
+        (releaseStoreFile == null || releaseStorePassword == null || releaseKeyAlias == null)
+    ) {
+        throw GradleException("Release signing is not configured: set tepetl.release.storeFile, storePassword " +
+            "and keyAlias in ~/.gradle/gradle.properties.")
     }
 }
 
