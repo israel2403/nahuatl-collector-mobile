@@ -1,5 +1,8 @@
 package mx.edu.orizaba.nahuatlcorpus.collector.platform
 
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.stateIn
+import mx.edu.orizaba.nahuatlcorpus.collector.feature.update.*
 import android.app.NotificationManager
 import android.util.Log
 import io.ktor.http.HttpMethod
@@ -65,7 +68,9 @@ internal class CollectorServices private constructor(context: Context) {
     val database: CollectorDatabase = createCollectorDatabase(app)
     val files = AndroidFiles(app)
 
-    private val client = HttpClient(OkHttp) {
+    val updatePlatform: AndroidUpdate = AndroidUpdate(app, apiBaseUrl(app)) { client }
+    private val client: HttpClient = HttpClient(OkHttp) {
+        appVersion(updatePlatform.versionCode)
         expectSuccess = false
         install(HttpTimeout) {
             connectTimeoutMillis = 15_000
@@ -75,7 +80,14 @@ internal class CollectorServices private constructor(context: Context) {
     }
     private val reachability = ServerReachability()
     val storage: StorageInfo = AndroidStorage(app)
-    private val http = JsonApiHttp(client, apiBaseUrl(app), reachability)
+    private val updateScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    private val http = JsonApiHttp(client, updatePlatform.apiBaseUrl, reachability) {
+        updateScope.launch { updater.requireUpdate() }
+    }
+    val updater: Updater = Updater(
+        updatePlatform, ReleaseRepository(http)::latest,
+        validatedNetwork(app).stateIn(scope, SharingStarted.Eagerly, false), updateScope,
+    )
 
     /** Offline banner state. The probe is any answer from the gateway (an anonymous call gets 401). */
     val connectivity = ConnectivityMonitor(validatedNetwork(app), reachability, scope, probe = {
