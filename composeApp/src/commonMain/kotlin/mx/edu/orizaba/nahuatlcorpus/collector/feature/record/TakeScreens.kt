@@ -238,6 +238,7 @@ internal fun SavedScreen(state: RecordState, onIntent: (RecordIntent) -> Unit) {
         Spacer(Modifier.height(8.dp))
         Text(stringResource(status.message), style = MaterialTheme.typography.bodyMedium,
             color = TepetlColors.onSurfaceVariant, textAlign = TextAlign.Center)
+        if (status.message == Res.string.grant_ended) ExportHint()
     }
     Panel(elevation = 1.dp) {
         val label = stringResource(status.label)

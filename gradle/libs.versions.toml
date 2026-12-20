@@ -24,8 +24,10 @@ android-compileSdkMinor = "1"
 android-targetSdk = "37"
 android-minSdk = "26"
 nahuatl-shared = "0.4.0"
+okio = "3.18.2"
 
 [libraries]
+okio = { module = "com.squareup.okio:okio", version.ref = "okio" }
 compose-runtime = { module = "org.jetbrains.compose.runtime:runtime", version.ref = "compose-multiplatform" }
 compose-foundation = { module = "org.jetbrains.compose.foundation:foundation", version.ref = "compose-multiplatform" }
 compose-material3 = { module = "org.jetbrains.compose.material3:material3", version.ref = "compose-multiplatform" }

@@ -116,10 +116,22 @@ class ProfileRemindersTest {
         assertEquals(1, requests)
     }
 
-    private fun profile(inbox: NotificationRepository, push: PushRegistrar = PushRegistrar.Disabled): ProfileViewModel {
+    @Test
+    fun releaseDialogLoadsAndClearsOnlyTheCurrentAccountsCode() = withMain { store ->
+        val model = profile(FakeInbox(), code = "MEBDSXEJ").stored(store)
+        model.onIntent(ProfileIntent.OpenRelease)
+        runCurrent()
+        assertEquals("MEBDSXEJ", model.state.value.releaseCode)
+        model.onIntent(ProfileIntent.CloseRelease)
+        assertNull(model.state.value.releaseCode)
+        assertFalse(model.state.value.showRelease)
+    }
+
+    private fun profile(inbox: NotificationRepository, push: PushRegistrar = PushRegistrar.Disabled, code: String? = null): ProfileViewModel {
         val auth = object : AuthRepository {
             override val session = MutableStateFlow<Session?>(this@ProfileRemindersTest.session)
             override suspend fun login(email: String, password: String) = Outcome.Success(this@ProfileRemindersTest.session)
+            override suspend fun currentReleaseCode(accountId: String) = code.takeIf { accountId == "owner" }
             override suspend fun logout() = Unit
         }
         val queue = object : SubmissionQueue {

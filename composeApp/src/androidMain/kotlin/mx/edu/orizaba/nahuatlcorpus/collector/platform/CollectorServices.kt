@@ -1,5 +1,8 @@
 package mx.edu.orizaba.nahuatlcorpus.collector.platform
 
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.stateIn
+import mx.edu.orizaba.nahuatlcorpus.collector.feature.update.*
 import android.app.NotificationManager
 import android.util.Log
 import io.ktor.http.HttpMethod
@@ -12,6 +15,7 @@ import mx.edu.orizaba.nahuatlcorpus.collector.feature.notifications.data.Notific
 import mx.edu.orizaba.nahuatlcorpus.collector.feature.notifications.data.RemoteNotificationRepository
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.first
 import android.content.Context
 import mx.edu.orizaba.nahuatlcorpus.collector.feature.review.data.RemoteReviewAudio
 import mx.edu.orizaba.nahuatlcorpus.collector.data.upload.CachedTakeDownloader
@@ -46,6 +50,7 @@ import mx.edu.orizaba.nahuatlcorpus.collector.data.remote.AuthorizedApi
 import mx.edu.orizaba.nahuatlcorpus.collector.data.upload.CachedRecordAudio
 import mx.edu.orizaba.nahuatlcorpus.collector.data.remote.JsonApiHttp
 import mx.edu.orizaba.nahuatlcorpus.collector.data.upload.ContributionUploader
+import mx.edu.orizaba.nahuatlcorpus.collector.data.upload.GrantUploader
 import mx.edu.orizaba.nahuatlcorpus.collector.data.upload.AutoSendSettings
 import mx.edu.orizaba.nahuatlcorpus.collector.data.upload.PersistentSubmissionQueue
 import mx.edu.orizaba.nahuatlcorpus.collector.data.upload.SubmissionFiles
@@ -63,7 +68,9 @@ internal class CollectorServices private constructor(context: Context) {
     val database: CollectorDatabase = createCollectorDatabase(app)
     val files = AndroidFiles(app)
 
-    private val client = HttpClient(OkHttp) {
+    val updatePlatform: AndroidUpdate = AndroidUpdate(app, apiBaseUrl(app)) { client }
+    private val client: HttpClient = HttpClient(OkHttp) {
+        appVersion(updatePlatform.versionCode)
         expectSuccess = false
         install(HttpTimeout) {
             connectTimeoutMillis = 15_000
@@ -73,7 +80,14 @@ internal class CollectorServices private constructor(context: Context) {
     }
     private val reachability = ServerReachability()
     val storage: StorageInfo = AndroidStorage(app)
-    private val http = JsonApiHttp(client, apiBaseUrl(app), reachability)
+    private val updateScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    private val http = JsonApiHttp(client, updatePlatform.apiBaseUrl, reachability) {
+        updateScope.launch { updater.requireUpdate() }
+    }
+    val updater: Updater = Updater(
+        updatePlatform, ReleaseRepository(http)::latest,
+        validatedNetwork(app).stateIn(scope, SharingStarted.Eagerly, false), updateScope,
+    )
 
     /** Offline banner state. The probe is any answer from the gateway (an anonymous call gets 401). */
     val connectivity = ConnectivityMonitor(validatedNetwork(app), reachability, scope, probe = {
@@ -81,7 +95,11 @@ internal class CollectorServices private constructor(context: Context) {
     })
 
     val push = AndroidPush(app)
-    val auth = RemoteAuthRepository(http, KeystoreTokenStore(app), Dispatchers.IO, now, push::logoutRequest, scope)
+    val auth = RemoteAuthRepository(
+        http, KeystoreTokenStore(app), Dispatchers.IO, AndroidDeviceSigner(app),
+        pendingUploads = { id -> database.submissionDao().unsentOwners().first().count { it == id } },
+        logoutDevice = push::logoutRequest, background = scope, now = now,
+    )
     private val api = AuthorizedApi(http, { auth.accountId }, auth::tokensFor)
 
     /** The inbox serves both profiles with the active account's tokens. */
@@ -141,17 +159,22 @@ internal class CollectorServices private constructor(context: Context) {
         }
     }
 
+    private val deviceInfo = "Android ${Build.VERSION.RELEASE}; ${Build.MANUFACTURER} ${Build.MODEL}"
+    fun displayName(id: String) = auth.accounts.value.firstOrNull { it.accountId == id }?.fullname
+
     val queue = PersistentSubmissionQueue(
         dao = database.submissionDao(),
+        displayName = ::displayName,
         files = files,
         scheduler = WorkManagerUploadScheduler(app),
         uploaderFor = { id ->
             ContributionUploader(
                 AuthorizedApi(http, auth.contributorTokensFor(id)), Dispatchers.IO,
-                "Android ${Build.VERSION.RELEASE}; ${Build.MANUFACTURER} ${Build.MODEL}",
+                deviceInfo,
             )
         },
         hasSession = auth::canUpload,
+        grants = GrantUploader(auth, http, Dispatchers.IO, deviceInfo),
         signedInAccount = { auth.accountId?.takeIf(auth::canUpload) },
         nowMs = { now().toEpochMilliseconds() },
         autoSend = { id -> auth.canUpload(id) && autoSend.enabled(id) },
@@ -183,6 +206,7 @@ internal class CollectorServices private constructor(context: Context) {
         scope.launch {
             var scheduled = emptyMap<String, Long>()
             auth.sessionStarts.collect { accounts ->
+                queue.resumeReleased()
                 for ((id, generation) in accounts) {
                     if (scheduled[id] != generation && auth.canUpload(id)) {
                         if (id == auth.accountId) catalog.prefetch()

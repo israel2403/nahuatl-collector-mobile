@@ -1,6 +1,8 @@
 package mx.edu.orizaba.nahuatlcorpus.collector.feature.login
 
 import androidx.compose.foundation.background
+import kotlinx.datetime.TimeZone
+import kotlinx.datetime.toLocalDateTime
 
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.text.KeyboardActions
@@ -30,8 +32,9 @@ import org.jetbrains.compose.resources.pluralStringResource
 
 @Composable
 @OptIn(androidx.compose.ui.ExperimentalComposeUiApi::class)
-internal fun LoginRoute(viewModel: LoginViewModel, onBack: () -> Unit, onSignedIn: () -> Unit = {}) {
+internal fun LoginRoute(viewModel: LoginViewModel, back: @Composable (() -> Unit) -> Unit, onBack: () -> Unit, onSignedIn: () -> Unit = {}) {
     val state by viewModel.state.collectAsStateWithLifecycle()
+    if (state.otherDevice != null) back { viewModel.onIntent(LoginIntent.CancelTransfer) }
     val keyboard = LocalSoftwareKeyboardController.current
     val signedIn by rememberUpdatedState(onSignedIn)
     LaunchedEffect(viewModel, keyboard) {
@@ -48,10 +51,42 @@ internal fun LoginRoute(viewModel: LoginViewModel, onBack: () -> Unit, onSignedI
 @Composable
 internal fun LoginScreen(state: LoginState, onBack: () -> Unit = {}, onIntent: (LoginIntent) -> Unit) {
     val submit = { onIntent(LoginIntent.Submit) }
+    state.otherDevice?.let { device ->
+        Page(title = null, back = { onIntent(LoginIntent.CancelTransfer) }, white = true, spacing = 16.dp) {
+            Title(device.name?.let { stringResource(Res.string.other_phone_named, it) }
+                ?: stringResource(Res.string.other_phone))
+            device.lastSeenAt?.let {
+                val local = it.toLocalDateTime(TimeZone.currentSystemDefault())
+                fun Int.two() = toString().padStart(2, '0')
+                val date = stringResource(Res.string.specialist_date_time, local.day.two(),
+                    (local.month.ordinal + 1).two(), local.year, local.hour.two(), local.minute.two())
+                Text(stringResource(Res.string.other_last_seen, date))
+            }
+            if (device.pendingUploads > 0) Text(pluralStringResource(Res.plurals.other_unsent,
+                device.pendingUploads, device.pendingUploads))
+            Text(stringResource(Res.string.have_phone), style = MaterialTheme.typography.titleMedium)
+            Text(stringResource(Res.string.have_phone_hint))
+            OutlinedTextField(
+                value = state.releaseCode, onValueChange = { onIntent(LoginIntent.Code(it)) },
+                modifier = Modifier.fillMaxWidth(), singleLine = true, enabled = !state.busy,
+                label = { Text(stringResource(Res.string.release_code)) },
+                isError = state.problem == LoginProblem.InvalidCode,
+                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+                keyboardActions = KeyboardActions(onDone = { submit() }),
+            )
+            state.problem?.let { Problem(loginError(it)) }
+            Action(stringResource(Res.string.login), submit, enabled = !state.busy, login = true)
+            Text(stringResource(Res.string.lost_phone), style = MaterialTheme.typography.titleMedium)
+            Text(stringResource(Res.string.lost_phone_hint))
+            Text(stringResource(Res.string.other_sign_out))
+        }
+        return
+    }
     Page(title = null, back = onBack, white = true, spacing = 0.dp) {
         Title(stringResource(Res.string.login), stringResource(Res.string.tagline), centered = true)
         Spacer(Modifier.height(32.dp))
-        if (state.unsentWithoutSession > 0) {
+        GrantNotice(state.grant)
+        if (state.unsentWithoutSession > 0 && state.grant.deadlines.isEmpty()) {
             Text(
                 pluralStringResource(Res.plurals.login_unsent, state.unsentWithoutSession, state.unsentWithoutSession),
                 Modifier.fillMaxWidth().background(TepetlColors.surfaceContainerHighest, MaterialTheme.shapes.small)
@@ -133,6 +168,8 @@ internal fun LoginScreen(state: LoginState, onBack: () -> Unit = {}, onIntent: (
 
 @Composable
 private fun loginError(problem: LoginProblem): String = when (problem) {
+    is LoginProblem.DeviceInUse -> stringResource(Res.string.other_phone)
+    LoginProblem.InvalidCode -> stringResource(Res.string.invalid_release_code)
     LoginProblem.MissingFields -> stringResource(Res.string.missing)
     LoginProblem.InvalidCredentials -> stringResource(Res.string.invalid)
     LoginProblem.Disabled -> stringResource(Res.string.disabled)

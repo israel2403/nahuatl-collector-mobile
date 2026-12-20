@@ -1,5 +1,6 @@
 package mx.edu.orizaba.nahuatlcorpus.collector.data.upload
 
+import kotlin.time.Instant
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flowOf
 import mx.edu.orizaba.nahuatlcorpus.shared.domain.ContributionKind
@@ -7,6 +8,8 @@ import mx.edu.orizaba.nahuatlcorpus.shared.jsonapi.ErrorCode
 import mx.edu.orizaba.nahuatlcorpus.collector.feature.record.domain.RecordingDraft
 import mx.edu.orizaba.nahuatlcorpus.collector.feature.record.domain.DraftMetadata
 import mx.edu.orizaba.nahuatlcorpus.collector.feature.record.domain.DraftTake
+
+data class GrantStatus(val deadlines: List<Instant> = emptyList(), val ended: Boolean = false)
 
 /** Upload state of a saved contribution. */
 enum class SubmissionState { SAVED, QUEUED, UPLOADING, SUBMITTED, NEEDS_ATTENTION }
@@ -34,6 +37,8 @@ data class Submission(
  * survives restarts). Implementation: WorkManager on Android.
  */
 interface SubmissionQueue {
+    fun grantStatus(): Flow<GrantStatus> = flowOf(GrantStatus())
+
     /** Takes ownership of a complete draft and its audio files. */
     suspend fun enqueue(accountId: String, draft: RecordingDraft)
 
@@ -46,7 +51,7 @@ interface SubmissionQueue {
 
     suspend fun sendAll(accountId: String)
 
-    /** The account of each record on this phone that is not on the server yet, whoever is signed in. */
+    /** The owner of each outstanding record, excluding permanently expired uploads. */
     fun unsentOwners(): Flow<List<String>> = flowOf(emptyList())
 }
 

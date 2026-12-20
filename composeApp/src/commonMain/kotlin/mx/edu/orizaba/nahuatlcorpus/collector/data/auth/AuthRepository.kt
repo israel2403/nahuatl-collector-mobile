@@ -31,6 +31,14 @@ interface AuthRepository {
 
     suspend fun login(email: String, password: String): Outcome<Session, ApiFailure>
 
+    suspend fun deviceLogin(email: String, password: String, releaseCode: String?): Outcome<Session, LoginFailure> =
+        when (val result = login(email, password)) {
+            is Outcome.Success -> result
+            is Outcome.Failure -> Outcome.Failure(LoginFailure.Other(result.error))
+        }
+
+    suspend fun currentReleaseCode(accountId: String): String? = null
+
     /** Revokes the refresh token when online; always clears local tokens. Drafts are kept. */
     suspend fun logout()
 }

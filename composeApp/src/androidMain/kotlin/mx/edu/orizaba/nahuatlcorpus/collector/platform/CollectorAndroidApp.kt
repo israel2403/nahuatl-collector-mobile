@@ -1,5 +1,14 @@
 package mx.edu.orizaba.nahuatlcorpus.collector.platform
 
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.getValue
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import java.time.LocalDate
+import mx.edu.orizaba.nahuatlcorpus.collector.feature.profile.*
+import mx.edu.orizaba.nahuatlcorpus.collector.generated.resources.*
+import mx.edu.orizaba.nahuatlcorpus.collector.core.theme.TepetlTheme
+import org.jetbrains.compose.resources.stringResource
+import android.provider.DocumentsContract
 import android.Manifest
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.SupervisorJob
@@ -33,7 +42,6 @@ import mx.edu.orizaba.nahuatlcorpus.collector.data.upload.SentLog
 import mx.edu.orizaba.nahuatlcorpus.collector.data.storage.StorageInfo
 import mx.edu.orizaba.nahuatlcorpus.collector.data.connectivity.ConnectivityMonitor
 import mx.edu.orizaba.nahuatlcorpus.collector.data.upload.RecordAudio
-import mx.edu.orizaba.nahuatlcorpus.collector.feature.profile.AppVersion
 import mx.edu.orizaba.nahuatlcorpus.collector.feature.notifications.data.NotificationRepository
 import mx.edu.orizaba.nahuatlcorpus.collector.feature.notifications.data.RemoteNotificationRepository
 import mx.edu.orizaba.nahuatlcorpus.collector.feature.review.data.RemoteReviewRepository
@@ -84,11 +92,8 @@ fun CollectorAndroidApp(onExit: () -> Unit) {
             factory<ReviewRepository> { (accountId: String) -> RemoteReviewRepository(services.reviewApi, accountId) }
             factory<NotificationRepository> { (accountId: String) -> RemoteNotificationRepository(services.notificationsApi, accountId) }
             single<ReviewAudio> { services.reviewAudio }
-            single {
-                @Suppress("DEPRECATION")
-                val name = runCatching { context.packageManager.getPackageInfo(context.packageName, 0).versionName }.getOrNull()
-                AppVersion(name)
-            }
+            single { AppVersion(services.updatePlatform.versionName) }
+            single { services.updater }
             single<CatalogRepository> { services.catalog }
             single<SubmissionQueue> { services.queue }
             single<AutoSendSettings> { services.autoSend }
@@ -110,7 +115,38 @@ fun CollectorAndroidApp(onExit: () -> Unit) {
     val modules = collectorModules(platform)
     val container = remember(owner) { owner.container(modules) }
     val inbox = remember(services) { services.push.inboxRequests.receiveAsFlow() }
-    App(container, onExit, inbox) { onBack -> BackHandler(onBack = onBack) }
+    val export = viewModel<ExportViewModel> { ExportViewModel(services.queue.exportCount()) }
+    val state by export.state.collectAsStateWithLifecycle()
+    val readme = stringResource(Res.string.export_readme)
+    val picker = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/zip")) { uri ->
+        if (uri != null) {
+            val resolver = context.contentResolver
+            val document = ZipDocument(
+                open = { checkNotNull(resolver.openOutputStream(uri, "w")) },
+                delete = {
+                    val deleted = runCatching { DocumentsContract.deleteDocument(resolver, uri) }.getOrDefault(false)
+                    if (!deleted) resolver.delete(uri, null, null)
+                },
+            ) { output, progress ->
+                services.queue.withUnsentAudio { rows ->
+                    writeRecordings(rows, output, readme, services::displayName, progress)
+                }
+            }
+            export.onIntent(ExportIntent.Save(document))
+        }
+    }
+    CompositionLocalProvider(LocalExport provides ExportEntry(state.count) { export.onIntent(ExportIntent.Open) }) {
+        App(container, onExit, inbox) { onBack -> BackHandler(onBack = onBack) }
+    }
+    if (state.visible) TepetlTheme {
+        ExportScreen(state, pick = {
+            try {
+                picker.launch("tepetl-grabaciones-${LocalDate.now()}.zip")
+            } catch (_: android.content.ActivityNotFoundException) {
+                export.onIntent(ExportIntent.PickerFailed)
+            }
+        }, onIntent = export::onIntent)
+    }
 }
 
 private class CollectorContainer : ViewModel() {

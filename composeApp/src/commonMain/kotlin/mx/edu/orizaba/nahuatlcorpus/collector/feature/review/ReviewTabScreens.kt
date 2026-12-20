@@ -1,5 +1,7 @@
 package mx.edu.orizaba.nahuatlcorpus.collector.feature.review
 
+import mx.edu.orizaba.nahuatlcorpus.collector.feature.update.LocalUpdate
+import mx.edu.orizaba.nahuatlcorpus.collector.feature.update.UpdateCard
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
@@ -199,7 +201,9 @@ internal fun SpecialistHomeScreen(state: SpecialistHomeState, scroll: LazyListSt
     val stats = state.stats
     val refresh = { onIntent(SpecialistHomeIntent.Refresh) }
     PullToRefreshBox(isRefreshing = state.loading && stats != null, onRefresh = refresh) {
+        val update = LocalUpdate.current
         TabPage(scroll) {
+            if (update != null) item { UpdateCard(update.state, update.onIntent) }
             item {
                 Panel(elevation = 1.dp) {
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)) {

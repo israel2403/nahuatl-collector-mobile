@@ -8,6 +8,7 @@ import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.runTest
 import mx.edu.orizaba.nahuatlcorpus.collector.data.FakeBackend
 import mx.edu.orizaba.nahuatlcorpus.collector.data.MemoryTokenStore
+import mx.edu.orizaba.nahuatlcorpus.collector.data.auth.FakeSigner
 import mx.edu.orizaba.nahuatlcorpus.collector.data.auth.RemoteAuthRepository
 import mx.edu.orizaba.nahuatlcorpus.collector.data.local.CatalogCacheDao
 import mx.edu.orizaba.nahuatlcorpus.collector.data.local.CatalogCacheEntity
@@ -30,7 +31,7 @@ class RemoteCatalogRepositoryTest {
 
     @Test
     fun offlineSeedAndStaleCopyNeverWaitForRefresh() = runTest {
-        val auth = RemoteAuthRepository(backend.http(), MemoryTokenStore(), StandardTestDispatcher(testScheduler)) { backend.now }
+        val auth = RemoteAuthRepository(backend.http(), MemoryTokenStore(), StandardTestDispatcher(testScheduler), FakeSigner(), { 0 }) { backend.now }
         auth.login("ana@example.org", "correcta")
         backend.requests.clear()
         var online = false

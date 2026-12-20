@@ -58,10 +58,11 @@ class JsonApiHttp(
     baseUrl: String,
     /** Told about every call, for the offline indicator. */
     private val reachability: ServerReachability? = null,
+    private val onUpdateRequired: () -> Unit = {},
 ) {
     private val root = baseUrl.trimEnd('/')
 
-    suspend fun send(request: ApiRequest, bearer: String? = null): Outcome<ApiResponse, ApiFailure> {
+    suspend fun send(request: ApiRequest, bearer: String? = null, onError: ((Int, JsonApiDocument?) -> Unit)? = null): Outcome<ApiResponse, ApiFailure> {
         val response = try {
             client.request(root + request.path) {
                 method = request.method
@@ -78,10 +79,10 @@ class JsonApiHttp(
             return Outcome.Failure(ApiFailure.Transient(failure::class.simpleName ?: "network"))
         }
         if (ServerReachability.isGatewayFailure(response.status.value)) reachability?.failed() else reachability?.succeeded()
-        return classify(response, binary = request.accept != JSON_API_MEDIA_TYPE)
+        return classify(response, onError, binary = request.accept != JSON_API_MEDIA_TYPE)
     }
 
-    private suspend fun classify(response: HttpResponse, binary: Boolean): Outcome<ApiResponse, ApiFailure> {
+    private suspend fun classify(response: HttpResponse, onError: ((Int, JsonApiDocument?) -> Unit)?, binary: Boolean): Outcome<ApiResponse, ApiFailure> {
         val status = response.status.value
         if (binary && status in 200..299) {
             return try {
@@ -100,10 +101,15 @@ class JsonApiHttp(
             return Outcome.Failure(ApiFailure.Transient(failure::class.simpleName ?: "network"))
         }
         val document = parse(text)
+        if (status == 426 && document?.errors.orEmpty().any { it.code == "APP_UPDATE_REQUIRED" }) {
+            onUpdateRequired()
+            return Outcome.Failure(ApiFailure.Transient("HTTP 426"))
+        }
         if (status in 200..299 || status == 304) {
             if (text.isNotBlank() && document == null) return Outcome.Failure(ApiFailure.Unexpected(status, null))
             return Outcome.Success(ApiResponse(status, document, response.headers[HttpHeaders.ETag]))
         }
+        onError?.invoke(status, document)
         val retryAfter = response.headers[HttpHeaders.RetryAfter]?.trim()?.toLongOrNull()?.seconds
         return Outcome.Failure(ApiFailure.from(status, document, retryAfter))
     }
