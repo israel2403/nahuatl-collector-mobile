@@ -54,6 +54,9 @@ internal fun HomeScreen(state: HomeState, scroll: LazyListState, onIntent: (Home
                     }
                 }
             }
+            if (state.grant.ended || state.grant.deadlines.isNotEmpty()) item {
+                Panel(elevation = 1.dp) { GrantNotice(state.grant) }
+            }
             item { DailyGoalPanel(state.goal) }
             item {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {

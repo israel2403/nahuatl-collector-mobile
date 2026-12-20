@@ -90,6 +90,7 @@ internal fun SubmissionRow(item: Submission) {
         }
         if (item.state == SubmissionState.NEEDS_ATTENTION) {
             Text(stringResource(status.message), color = status.ink, style = MaterialTheme.typography.bodySmall)
+            if (status.message == Res.string.grant_ended) ExportHint()
         }
     }
 }

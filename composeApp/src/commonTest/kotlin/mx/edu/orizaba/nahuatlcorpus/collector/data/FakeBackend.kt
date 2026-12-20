@@ -55,6 +55,10 @@ class FakeBackend(var now: Instant = Instant.parse("2026-12-08T12:00:00Z")) {
         set(value) {
             if (value == null) refreshTokens.remove(userId) else refreshTokens[userId] = value
         }
+    var releaseSecret = kotlin.io.encoding.Base64.encode(ByteArray(32) { it.toByte() })
+    var grantAttributes: JsonObject? = null
+    var recordedBefore = now + 1.minutes
+    var sessionAttributes: JsonObject? = null
     var refreshCalls = 0
     var revoked = mutableListOf<String>()
 
@@ -83,6 +87,22 @@ class FakeBackend(var now: Instant = Instant.parse("2026-12-08T12:00:00Z")) {
         failures[key]?.removeFirstOrNull()?.let { return error(it, "SERVICE_UNAVAILABLE") }
         val body = request.body.toByteArray()
         val auth = request.headers[HttpHeaders.Authorization]?.removePrefix("Bearer ")
+        if (key == "POST /api/v1/upload-grants") {
+            if (auth != null) return error(400, "UNEXPECTED_BEARER")
+            val resource = JsonApiJson.parseToJsonElement(body.decodeToString()).jsonObject.getValue("data").jsonObject
+            if (resource.getValue("type").jsonPrimitive.content != "upload-grants") return error(400, "INVALID_TYPE")
+            val attrs = attributes(body)
+            grantAttributes = attrs
+            val token = "grant-${++issued}"
+            validAccess += token
+            accessOwners[token] = attrs.getValue("userId").jsonPrimitive.content
+            return json(201, """{"data":{"type":"upload-grants","attributes":{
+                "accessToken":"$token","accessTokenExpiresAt":"${now + 15.minutes}",
+                "recordedBefore":"$recordedBefore","uploadsUntil":"${recordedBefore + 90.days}"}}}""")
+        }
+        if (auth?.startsWith("grant-") == true && !path.startsWith("/api/v1/contributions")) {
+            return error(403, "INSUFFICIENT_ROLE")
+        }
         if (path.startsWith("/api/v1/sessions")) return sessions(request.method, path, body, auth)
         if (auth == null || auth !in validAccess) return error(401, "AUTHENTICATION_REQUIRED")
         if (path.startsWith("/api/v1/contributions")) recordingAccounts += accessOwners.getValue(auth)
@@ -91,6 +111,10 @@ class FakeBackend(var now: Instant = Instant.parse("2026-12-08T12:00:00Z")) {
 
     private fun MockRequestHandleScope.sessions(method: HttpMethod, path: String, body: ByteArray, auth: String?): HttpResponseData {
         val attributes = attributes(body)
+        sessionAttributes = attributes
+        if (attributes["releaseCode"]?.jsonPrimitive?.content == "00000000") {
+            return json(422, """{"errors":[{"status":"422","source":{"pointer":"/data/attributes/releaseCode"}}]}""")
+        }
         return when {
             method == HttpMethod.Post && path == "/api/v1/sessions" ->
                 if (attributes["password"]?.jsonPrimitive?.content != "correcta") error(401, "INVALID_CREDENTIALS")
@@ -124,6 +148,7 @@ class FakeBackend(var now: Instant = Instant.parse("2026-12-08T12:00:00Z")) {
         refreshTokens[id] = refresh
         val (name, email) = if (id == userId) "Ana López" to "ana@example.org" else "Luis García" to "luis@example.org"
         return json(status, """{"data":{"type":"sessions","id":"family","attributes":{
+            ${if (status == 201) """"deviceReleaseSecret":"$releaseSecret",""" else ""}
             "accessToken":"$access","accessTokenExpiresAt":"${now + 15.minutes}",
             "refreshToken":"$refresh","refreshTokenExpiresAt":"${now + 30.days}"},
             "relationships":{"user":{"data":{"type":"users","id":"$id"}}}},
@@ -205,7 +230,8 @@ class FakeBackend(var now: Instant = Instant.parse("2026-12-08T12:00:00Z")) {
         JsonApiJson.parseToJsonElement(body.decodeToString()).jsonObject["data"]!!.jsonObject["attributes"]!!.jsonObject
 
     private fun MockRequestHandleScope.json(status: Int, body: String, etag: String? = null): HttpResponseData {
-        val headers = listOfNotNull(HttpHeaders.ContentType to listOf(JSON_API_MEDIA_TYPE), etag?.let { HttpHeaders.ETag to listOf(it) })
+        val headers = listOfNotNull(if (status == 429) HttpHeaders.RetryAfter to listOf("120") else null,
+            HttpHeaders.ContentType to listOf(JSON_API_MEDIA_TYPE), etag?.let { HttpHeaders.ETag to listOf(it) })
         return respond(body, HttpStatusCode.fromValue(status), headersOf(*headers.toTypedArray()))
     }
 

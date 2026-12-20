@@ -21,7 +21,7 @@ import mx.edu.orizaba.nahuatlcorpus.shared.dsp.RecordingQuality
  * domain model can change freely; bump [SCHEMA_VERSION] and add a migration when the format changes.
  */
 object DraftCodec {
-    const val SCHEMA_VERSION: Int = 3
+    const val SCHEMA_VERSION: Int = 4
 
     private val json = Json { ignoreUnknownKeys = true; encodeDefaults = true }
 
@@ -47,6 +47,7 @@ object DraftCodec {
         val metadata: Metadata,
         val takes: List<Take> = emptyList(),
         val updatedAt: Long,
+        val displayName: String? = null,
     )
 
     @Serializable
@@ -120,6 +121,7 @@ object DraftCodec {
             })
         },
         updatedAt = updatedAtEpochMs,
+        displayName = displayName,
     )
 
     private fun Snapshot.toDomain() = RecordingDraft(
@@ -144,5 +146,6 @@ object DraftCodec {
             })
         },
         updatedAtEpochMs = updatedAt,
+        displayName = displayName,
     )
 }

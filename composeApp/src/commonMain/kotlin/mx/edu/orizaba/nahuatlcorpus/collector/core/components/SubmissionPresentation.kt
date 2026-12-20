@@ -39,7 +39,11 @@ internal fun submissionPresentation(state: SubmissionState, problem: String? = n
         TepetlColors.errorContainer, TepetlColors.onErrorContainer,
     ) else SubmissionPresentation(
         Res.string.send_failed_title,
-        if (problem == ErrorCode.UNKNOWN_VARIANT.name) Res.string.retired_variant else Res.string.send_rejected,
+        when (problem) {
+            "UPLOAD_PERIOD_ENDED" -> Res.string.grant_ended
+            ErrorCode.UNKNOWN_VARIANT.name -> Res.string.retired_variant
+            else -> Res.string.send_rejected
+        },
         Res.string.upload_failed, Res.drawable.ms_tips_and_updates,
         TepetlColors.errorContainer, TepetlColors.onErrorContainer,
     )

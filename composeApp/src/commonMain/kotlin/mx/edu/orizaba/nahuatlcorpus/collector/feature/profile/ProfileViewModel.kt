@@ -8,6 +8,9 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlin.time.Clock
 import mx.edu.orizaba.nahuatlcorpus.collector.data.auth.AuthRepository
 import mx.edu.orizaba.nahuatlcorpus.collector.data.auth.Session
 import mx.edu.orizaba.nahuatlcorpus.collector.data.auth.AccountProfile
@@ -26,6 +29,10 @@ internal data class ProfileState(
     val name: String,
     val email: String,
     val version: String?,
+    val showRelease: Boolean = false,
+    val loadingCode: Boolean = false,
+    val releaseCode: String? = null,
+    val unsent: Int = 0,
     val pendingSubmissions: Int = 0,
     val accounts: List<Session> = emptyList(),
     val currentAccountId: String? = null,
@@ -43,9 +50,13 @@ internal data class ProfileState(
     val reminders: Boolean? = null,
     val changingReminders: Boolean = false,
     val remindersFailed: Boolean = false,
-)
+) {
+    override fun toString() = "ProfileState[redacted]"
+}
 
 internal sealed interface ProfileIntent {
+    data object OpenRelease : ProfileIntent
+    data object CloseRelease : ProfileIntent
     data object OpenAccounts : ProfileIntent
     data object CloseAccounts : ProfileIntent
     data object AddAccount : ProfileIntent
@@ -66,6 +77,7 @@ internal class ProfileViewModel(
     private val notifications: NotificationRepository,
     private val push: PushRegistrar = PushRegistrar.Disabled,
 ) : ViewModel() {
+    private var releaseJob: Job? = null
     private val specialist = session.profile == AccountProfile.SPECIALIST
     private val mutableState = MutableStateFlow(ProfileState(session.fullname, session.email, version.name,
         currentAccountId = session.accountId, autoSend = !specialist && settings.enabled(session.accountId), specialist = specialist))
@@ -80,7 +92,8 @@ internal class ProfileViewModel(
                 val pending = items.count {
                     it.state == SubmissionState.SAVED || it.state == SubmissionState.QUEUED
                 }
-                mutableState.update { it.copy(pendingSubmissions = pending) }
+                val unsent = items.count { it.state != SubmissionState.SUBMITTED }
+                mutableState.update { it.copy(pendingSubmissions = pending, unsent = unsent) }
             }
         }
         viewModelScope.launch {
@@ -94,6 +107,30 @@ internal class ProfileViewModel(
     fun onIntent(intent: ProfileIntent) {
         if (state.value.signingOut || state.value.switching) return
         when (intent) {
+            ProfileIntent.OpenRelease -> {
+                releaseJob?.cancel()
+                mutableState.update { it.copy(showRelease = true, loadingCode = true, releaseCode = null) }
+                releaseJob = viewModelScope.launch {
+                    while (true) {
+                        val hour = Clock.System.now().epochSeconds.floorDiv(3600L)
+                        val code = try {
+                            auth.currentReleaseCode(session.accountId)
+                        } catch (failure: CancellationException) {
+                            throw failure
+                        } catch (_: Exception) {
+                            null
+                        }
+                        mutableState.update { it.copy(loadingCode = false, releaseCode = code) }
+                        if (code == null) break
+                        val nextHour = (hour + 1) * 3_600_000L
+                        delay(nextHour - Clock.System.now().toEpochMilliseconds())
+                    }
+                }
+            }
+            ProfileIntent.CloseRelease -> {
+                releaseJob?.cancel()
+                mutableState.update { it.copy(showRelease = false, loadingCode = false, releaseCode = null) }
+            }
             ProfileIntent.OpenAccounts -> mutableState.update { it.copy(showAccounts = true, switchFailed = false) }
             ProfileIntent.CloseAccounts, ProfileIntent.AddAccount -> mutableState.update { it.copy(showAccounts = false) }
             is ProfileIntent.SwitchAccount -> switchAccount(intent.accountId)

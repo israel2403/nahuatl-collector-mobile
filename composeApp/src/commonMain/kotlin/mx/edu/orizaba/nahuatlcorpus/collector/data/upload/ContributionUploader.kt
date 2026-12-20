@@ -50,6 +50,7 @@ sealed interface UploadResult {
 
     /** No usable session: try again after the contributor signs in. */
     data object SignedOut : UploadResult
+    data object PeriodEnded : UploadResult
 
     /** The server refused the content; retrying cannot help. */
     data class Rejected(val code: ErrorCode?) : UploadResult

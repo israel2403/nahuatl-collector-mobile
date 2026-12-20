@@ -43,6 +43,7 @@ internal fun RecordDetailScreen(state: RecordDetailState, onBack: () -> Unit, on
             Pill(stringResource(Res.string.clipped_badge), TepetlColors.errorContainer, TepetlColors.onErrorContainer, small = true)
         }
         if (record.state == SubmissionState.NEEDS_ATTENTION) Problem(stringResource(status.message))
+        if (status.message == Res.string.grant_ended) ExportHint()
         if (state.replacements.isNotEmpty()) {
             Panel(elevation = 1.dp) {
                 DetailTitle(Res.drawable.ms_location_on, stringResource(Res.string.select_variant))

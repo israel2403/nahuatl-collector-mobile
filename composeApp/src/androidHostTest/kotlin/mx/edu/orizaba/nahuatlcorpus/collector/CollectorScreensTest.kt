@@ -1,6 +1,9 @@
 package mx.edu.orizaba.nahuatlcorpus.collector
 
 import androidx.compose.runtime.mutableStateOf
+import mx.edu.orizaba.nahuatlcorpus.collector.feature.profile.*
+import androidx.compose.foundation.lazy.rememberLazyListState
+import mx.edu.orizaba.nahuatlcorpus.collector.data.auth.LoginFailure
 import mx.edu.orizaba.nahuatlcorpus.collector.data.upload.Submission
 import mx.edu.orizaba.nahuatlcorpus.collector.data.upload.SubmissionSummary
 import mx.edu.orizaba.nahuatlcorpus.collector.feature.records.RecordDetailIntent
@@ -34,6 +37,73 @@ import kotlin.test.assertTrue
 class CollectorScreensTest {
     @get:Rule
     val compose = createComposeRule()
+
+    @Test
+    fun otherPhoneShowsPendingUploadsAndAcceptsACode() {
+        var intent: LoginIntent? = null
+        val state = LoginState(otherDevice = LoginFailure.DeviceInUse("Moto", null, 2),
+            problem = LoginProblem.InvalidCode)
+        compose.setContent { TepetlTheme { LoginScreen(state) { intent = it } } }
+        compose.onNodeWithText("Tu cuenta está abierta en otro teléfono: Moto").assertExists()
+        compose.onNodeWithText("Ese teléfono tiene 2 grabaciones sin enviar.").assertExists()
+        compose.onNodeWithText("El código no es válido", substring = true).assertExists()
+        compose.onNode(hasSetTextAction()).performScrollTo().performTextInput("mebd-sxej")
+        assertEquals(LoginIntent.Code("mebd-sxej"), intent)
+        compose.onNodeWithText("Iniciar sesión").performScrollTo().performClick()
+        assertEquals(LoginIntent.Submit, intent)
+    }
+
+    @Test
+    fun releaseDialogGroupsCodeAndExplainsLegacySessions() {
+        val state = mutableStateOf(ProfileState("Ana", "ana@example.org", null, showRelease = true,
+            releaseCode = "MEBDSXEJ", unsent = 2))
+        compose.setContent { TepetlTheme { ProfileScreen(state.value, rememberLazyListState()) {} } }
+        compose.onNodeWithText("MEBD-SXEJ").assertExists()
+        compose.onNodeWithText("Este teléfono tiene 2 grabaciones sin enviar.", substring = true).assertExists()
+        compose.runOnIdle { state.value = state.value.copy(releaseCode = null) }
+        compose.onNodeWithText("Cierra sesión y vuelve a iniciar sesión", substring = true).assertExists()
+    }
+
+    @Test
+    fun homeShowsPreviousSessionUploadsAndExpiredRecordings() {
+        val deadline = kotlin.time.Instant.parse("2026-12-09T12:00:00Z")
+        val grant = mx.edu.orizaba.nahuatlcorpus.collector.data.upload.GrantStatus(listOf(deadline), ended = true)
+        compose.setContent {
+            TepetlTheme {
+                mx.edu.orizaba.nahuatlcorpus.collector.feature.home.HomeScreen(
+                    mx.edu.orizaba.nahuatlcorpus.collector.feature.home.HomeState("Ana", grant = grant),
+                    androidx.compose.foundation.lazy.rememberLazyListState(),
+                ) {}
+            }
+        }
+        compose.onNodeWithText("Enviando grabaciones pendientes de una sesión anterior").assertExists()
+        compose.onNodeWithText("Puedes enviarlas hasta el ", substring = true).assertExists()
+        compose.onNodeWithText("Estas grabaciones ya no se pueden enviar.").assertExists()
+        compose.onNodeWithText("Exporta una copia desde Ajustes si las necesitas.").assertExists()
+        compose.onNodeWithText("Exportar grabaciones sin enviar").assertHasClickAction()
+    }
+
+    @Test
+    fun exportSettingExplainsZeroAndShowsProgressAndSavedCount() {
+        val state = mutableStateOf(ExportState())
+        compose.setContent {
+            TepetlTheme {
+                val current = state.value
+                ExportSetting(ExportEntry(current.count) { state.value = current.copy(visible = true) })
+                if (current.visible) ExportScreen(current, pick = {}) {}
+            }
+        }
+        compose.onNodeWithText("Exportar grabaciones sin enviar (0)").assertIsNotEnabled()
+        compose.onNodeWithText("No hay grabaciones sin enviar en este teléfono.").assertExists()
+        compose.runOnIdle { state.value = ExportState(count = 2) }
+        compose.onNodeWithText("Exportar grabaciones sin enviar (2)").performClick()
+        compose.onNodeWithText("Elegir dónde guardar").assertExists()
+        compose.runOnIdle { state.value = state.value.copy(total = 2, completed = 1) }
+        compose.onNodeWithText("Guardando 1 de 2 grabaciones…").assertExists()
+        compose.onNodeWithText("Cancelar").assertHasClickAction()
+        compose.runOnIdle { state.value = state.value.copy(total = null, saved = 2) }
+        compose.onNodeWithText("Copia guardada: 2 grabaciones.").assertExists()
+    }
 
     @Test
     fun homeShowsRecordsWithAProblemAndAGoalPastItsTarget() {

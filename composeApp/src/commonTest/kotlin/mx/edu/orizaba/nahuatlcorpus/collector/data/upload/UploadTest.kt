@@ -6,6 +6,8 @@ import kotlin.random.Random
 import kotlin.test.AfterTest
 import kotlin.test.Test
 import kotlin.time.Duration.Companion.days
+import kotlin.time.Duration.Companion.minutes
+import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
@@ -20,6 +22,7 @@ import kotlinx.io.files.SystemTemporaryDirectory
 import kotlinx.io.readByteArray
 import mx.edu.orizaba.nahuatlcorpus.collector.data.FakeBackend
 import mx.edu.orizaba.nahuatlcorpus.collector.data.MemoryTokenStore
+import mx.edu.orizaba.nahuatlcorpus.collector.data.auth.FakeSigner
 import mx.edu.orizaba.nahuatlcorpus.collector.data.auth.RemoteAuthRepository
 import mx.edu.orizaba.nahuatlcorpus.collector.data.local.SubmissionDao
 import mx.edu.orizaba.nahuatlcorpus.collector.data.local.SubmissionEntity
@@ -40,13 +43,192 @@ class UploadTest {
     private val backend = FakeBackend()
     private val files = mutableListOf<Path>()
     private val contributionId = "5d1c3f0e-2a6b-4c8d-9e0f-1a2b3c4d5e6f"
+    private val grantPath = "POST /api/v1/upload-grants"
+    private val signer = FakeSigner()
+    private val store = MemoryTokenStore()
+    private val dao = MemorySubmissionDao()
+    private val scheduled = mutableListOf<String>()
+
+    private fun TestScope.grantQueue(): Pair<RemoteAuthRepository, PersistentSubmissionQueue> {
+        val io = StandardTestDispatcher(testScheduler)
+        val http = backend.http()
+        val auth = RemoteAuthRepository(http, store, io, signer, { 0 }) { backend.now }
+        return auth to PersistentSubmissionQueue(
+            dao, object : SubmissionFiles {
+                override suspend fun archive(accountId: String, draft: RecordingDraft) = draft
+                override suspend fun release(accountId: String, contributionId: String) = Unit
+            },
+            object : UploadScheduler {
+                override fun schedule(contributionId: String) { scheduled += contributionId }
+            },
+            { ContributionUploader(AuthorizedApi(http, auth.contributorTokensFor(it)), io, "test") },
+            { auth.accountId }, { backend.now.toEpochMilliseconds() }, auth::canUpload,
+            autoSend = { true }, grants = GrantUploader(auth, http, io, "test"),
+        )
+    }
+
+    @Test
+    fun exportIncludesAllUnsentStatesAcrossOwnersWithoutChangingTheQueue() = runTest {
+        val (_, queue) = grantQueue()
+        queue.exportCount().first() shouldBe 0
+        queue.enqueue("owner", draft())
+        val row = dao.rows.value.single()
+        dao.rows.value = listOf(row,
+            row.copy(contributionId = "held", accountId = "other", state = "SAVED"),
+            row.copy(contributionId = "failed", state = "NEEDS_ATTENTION"),
+            row.copy(contributionId = "expired", state = "NEEDS_ATTENTION", problem = "UPLOAD_PERIOD_ENDED"),
+            row.copy(contributionId = "sending", state = "UPLOADING"),
+            row.copy(contributionId = "sent", state = "SUBMITTED"))
+        val before = dao.rows.value
+        queue.exportCount().first() shouldBe 5
+        queue.withUnsentAudio { it } shouldBe before.dropLast(1)
+        dao.rows.value shouldBe before
+    }
+
+    @Test
+    fun logoutKeepsAudioAndOwnerAndRestoresWorkWithAnAnonymousSignedGrant() = runTest {
+        val (auth, queue) = grantQueue()
+        auth.login("ana@example.org", "correcta")
+        queue.enqueue(backend.userId, draft())
+        auth.logout()
+        store.value?.sessions?.isEmpty() shouldBe true
+        dao.find(contributionId)?.accountId shouldBe backend.userId
+        scheduled.clear()
+        val (restored, worker) = grantQueue()
+        restored.login("luis@example.org", "correcta")
+        worker.resumeReleased()
+        scheduled shouldBe listOf(contributionId)
+        val notice = async { worker.grantStatus().first { it.deadlines.isNotEmpty() } }
+        worker.process(contributionId) shouldBe ProcessResult.DONE
+        notice.await().deadlines shouldBe listOf(backend.recordedBefore + 90.days)
+        worker.grantStatus().first() shouldBe GrantStatus()
+        signer.signed shouldBe "tepetl-upload-grant\n${backend.userId}\n${signer.deviceId}\n${backend.now}"
+        val attrs = requireNotNull(backend.grantAttributes)
+        attrs["proof"].toString() shouldBe "\"+w==\""
+        attrs["signedAt"].toString() shouldBe "\"${backend.now}\""
+        attrs["deviceId"].toString() shouldBe "\"${signer.deviceId}\""
+        backend.recordingAccounts.distinct() shouldBe listOf(backend.userId)
+        backend.contributions.getValue(contributionId).audio.size shouldBe 3
+        dao.find(contributionId)?.state shouldBe "SUBMITTED"
+        restored.accountId shouldBe backend.secondUserId
+    }
+
+    @Test
+    fun invalidRefreshFallsBackAndExpiredGrantRenewsOnResumption() = runTest {
+        val (auth, queue) = grantQueue()
+        auth.login("ana@example.org", "correcta")
+        queue.enqueue(backend.userId, draft())
+        backend.refreshToken = null
+        backend.now += 16.minutes
+        backend.failures["PUT /api/v1/contributions/$contributionId/takes/2/audio"] = ArrayDeque(listOf(503))
+        queue.process(contributionId) shouldBe ProcessResult.RETRY
+        auth.accountId shouldBe null
+        backend.now += 16.minutes
+        queue.process(contributionId) shouldBe ProcessResult.DONE
+        backend.requests.count { it == grantPath } shouldBe 2
+        dao.find(contributionId)?.state shouldBe "SUBMITTED"
+    }
+
+    @Test
+    fun rejectionDuringAudioRenewsOnceAndRechecksTheNewCutoff() = runTest {
+        val (_, queue) = grantQueue()
+        queue.enqueue(backend.userId, draft())
+        val path = "PUT /api/v1/contributions/$contributionId/takes/2/audio"
+        backend.failures[path] = ArrayDeque(listOf(503, 401))
+        queue.process(contributionId) shouldBe ProcessResult.RETRY
+        backend.recordedBefore = backend.now
+        queue.process(contributionId) shouldBe ProcessResult.DONE
+        backend.requests.count { it == grantPath } shouldBe 2
+        backend.requests.last() shouldBe grantPath
+        dao.find(contributionId)?.state shouldBe "QUEUED"
+    }
+
+    @Test
+    fun cutoffIsExclusiveAndLaterItemsWaitForNormalLogin() = runTest {
+        val (auth, queue) = grantQueue()
+        backend.recordedBefore = backend.now
+        queue.enqueue(backend.userId, draft())
+        val later = contributionId.dropLast(1) + "e"
+        backend.now += 1.minutes
+        queue.enqueue(backend.userId, draft().copy(contributionId = later))
+        for (id in listOf(contributionId, later)) {
+            queue.process(id) shouldBe ProcessResult.DONE
+            dao.find(id)?.state shouldBe "QUEUED"
+        }
+        backend.requests shouldBe listOf(grantPath)
+        auth.login("ana@example.org", "correcta")
+        queue.process(later) shouldBe ProcessResult.DONE
+        dao.find(later)?.state shouldBe "SUBMITTED"
+    }
+
+    @Test
+    fun endedPeriodPermanentlyStopsAllQueuedRowsForThisOwnerOnly() = runTest {
+        val (auth, queue) = grantQueue()
+        queue.enqueue(backend.userId, draft())
+        val other = contributionId.dropLast(1) + "e"
+        queue.enqueue(backend.userId, draft().copy(contributionId = other))
+        queue.enqueue(backend.secondUserId, draft().copy(contributionId = contributionId.dropLast(1) + "d"))
+        backend.refusals[grantPath] = ArrayDeque(listOf(FakeBackend.Refusal(403, "UPLOAD_PERIOD_ENDED")))
+        queue.process(contributionId) shouldBe ProcessResult.DONE
+        queue.grantStatus().first().ended shouldBe true
+        queue.submissions(backend.userId).first().all { !it.canRetry && it.problem == "UPLOAD_PERIOD_ENDED" } shouldBe true
+        dao.pending(backend.secondUserId).size shouldBe 1
+        queue.unsentOwners().first() shouldBe listOf(backend.secondUserId)
+        auth.login("ana@example.org", "correcta")
+        queue.process(other) shouldBe ProcessResult.DONE
+        backend.contributions.isEmpty() shouldBe true
+    }
+
+    @Test
+    fun refusedCredentialsSurviveRestartUntilSignIn() = runTest {
+        val (_, queue) = grantQueue()
+        queue.enqueue(backend.userId, draft())
+        backend.refusals[grantPath] = ArrayDeque(listOf(FakeBackend.Refusal(401, "INVALID_CREDENTIALS")))
+        queue.process(contributionId) shouldBe ProcessResult.DONE
+        val (auth, restored) = grantQueue()
+        restored.process(contributionId) shouldBe ProcessResult.DONE
+        backend.requests shouldBe listOf(grantPath)
+        auth.login("ana@example.org", "correcta")
+        auth.logout()
+        restored.process(contributionId) shouldBe ProcessResult.DONE
+        dao.find(contributionId)?.state shouldBe "SUBMITTED"
+    }
+
+    @Test
+    fun stillBoundWaitsForSessionAndUsesIt() = runTest {
+        val (auth, queue) = grantQueue()
+        queue.enqueue(backend.userId, draft())
+        backend.refusals[grantPath] = ArrayDeque(listOf(FakeBackend.Refusal(409, "INVALID_STATE_TRANSITION")))
+        queue.process(contributionId) shouldBe ProcessResult.DONE
+        dao.find(contributionId)?.state shouldBe "QUEUED"
+        auth.login("ana@example.org", "correcta")
+        queue.process(contributionId) shouldBe ProcessResult.DONE
+        backend.requests.count { it == grantPath } shouldBe 1
+        dao.find(contributionId)?.state shouldBe "SUBMITTED"
+    }
+
+    @Test
+    fun rateLimitRespectsRetryAfterAcrossRestarts() = runTest {
+        val (_, queue) = grantQueue()
+        queue.enqueue(backend.userId, draft())
+        backend.refusals[grantPath] = ArrayDeque(listOf(FakeBackend.Refusal(429, "TOO_MANY_LOGIN_ATTEMPTS")))
+        queue.process(contributionId) shouldBe ProcessResult.RETRY
+        backend.now += 1.minutes
+        val restored = grantQueue().second
+        restored.process(contributionId) shouldBe ProcessResult.RETRY
+        backend.requests shouldBe listOf(grantPath)
+        backend.now += 1.minutes
+        restored.process(contributionId) shouldBe ProcessResult.DONE
+        dao.find(contributionId)?.state shouldBe "SUBMITTED"
+    }
+
 
     @AfterTest
     fun cleanUp() = files.forEach { SystemFileSystem.delete(it, mustExist = false) }
 
     private fun TestScope.signedIn(): Pair<RemoteAuthRepository, ContributionUploader> {
         val dispatcher = StandardTestDispatcher(testScheduler)
-        val auth = RemoteAuthRepository(backend.http(), MemoryTokenStore(), dispatcher) { backend.now }
+        val auth = RemoteAuthRepository(backend.http(), MemoryTokenStore(), dispatcher, FakeSigner(), { 0 }) { backend.now }
         val uploader = ContributionUploader(AuthorizedApi(backend.http(), { auth.accountId }, auth::tokensFor), dispatcher, "Android 17; Test")
         return auth to uploader
     }
@@ -189,7 +371,7 @@ class UploadTest {
     fun recordsSurviveASignInThatExpiresOfflineAndAreSentAfterSigningInAgain() = runTest {
         val dispatcher = StandardTestDispatcher(testScheduler)
         val tokens = MemoryTokenStore()
-        var auth = RemoteAuthRepository(backend.http(), tokens, dispatcher) { backend.now }
+        var auth = RemoteAuthRepository(backend.http(), tokens, dispatcher, FakeSigner(), { 0 }) { backend.now }
         auth.login("ana@example.org", "correcta")
         val dao = MemorySubmissionDao()
         val scheduled = mutableListOf<String>()
@@ -211,7 +393,7 @@ class UploadTest {
 
         // 31 days without a connection, then the app is opened again: the sign-in has expired.
         backend.now += 31.days
-        auth = RemoteAuthRepository(backend.http(), tokens, dispatcher) { backend.now }
+        auth = RemoteAuthRepository(backend.http(), tokens, dispatcher, FakeSigner(), { 0 }) { backend.now }
         auth.session.value shouldBe null
         val reopened = queue(auth)
         reopened.unsentOwners().first() shouldContainExactly listOf(backend.userId)
@@ -498,6 +680,9 @@ class UploadTest {
 class MemorySubmissionDao : SubmissionDao {
     val rows = MutableStateFlow<List<SubmissionEntity>>(emptyList())
 
+    override fun exportCount() = rows.map { list -> list.count { it.state != "SUBMITTED" } }
+    override suspend fun exportRows() = rows.value.filter { it.state != "SUBMITTED" }
+
     override suspend fun insert(entity: SubmissionEntity): Long {
         if (rows.value.any { it.contributionId == entity.contributionId }) return -1
         rows.value += entity
@@ -508,10 +693,16 @@ class MemorySubmissionDao : SubmissionDao {
 
     override fun observe(accountId: String) = rows.map { all -> all.filter { it.accountId == accountId } }
 
-    override fun unsentOwners() = rows.map { all -> all.filter { it.state != SubmissionState.SUBMITTED.name }.map { it.accountId } }
+    override fun unsentOwners() = rows.map { all -> all.filter { it.state != SubmissionState.SUBMITTED.name && it.problem != "UPLOAD_PERIOD_ENDED" }.map { it.accountId } }
 
     override suspend fun pending(accountId: String) =
         rows.value.filter { it.accountId == accountId && it.state in setOf("QUEUED", "UPLOADING") }.map { it.contributionId }
+
+    override fun hasEndedUploads() = rows.map { all -> all.any { it.problem == "UPLOAD_PERIOD_ENDED" } }
+
+    override suspend fun endUploads(accountId: String) {
+        pending(accountId).forEach { update(it, "NEEDS_ATTENTION", null, "UPLOAD_PERIOD_ENDED") }
+    }
 
     override suspend fun replace(entity: SubmissionEntity) {
         rows.value = rows.value.map { if (it.contributionId == entity.contributionId) entity else it }

@@ -97,7 +97,7 @@ private fun CollectorNavigation(onExit: () -> Unit, back: @Composable (() -> Uni
         NavHost(nav, startDestination = if (active == null) LoginDestination else MainDestination) {
             composable<LoginDestination> {
                 val close = { if (active == null) onExit() else { nav.popBackStack(); Unit } }
-                LoginRoute(koinViewModel(), onBack = close, onSignedIn = {
+                LoginRoute(koinViewModel(), back = back, onBack = close, onSignedIn = {
                     if (active != null) nav.popBackStack()
                 })
             }
