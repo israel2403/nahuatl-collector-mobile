@@ -55,6 +55,11 @@ kotlin {
             implementation(libs.ktor.client.core)
         }
         androidMain.dependencies {
+            implementation(libs.androidx.ui.tooling.preview)
+            // The standalone renderer reads this variantless library directly, without androidApp.
+            if (providers.gradleProperty("composePreviewOutput").isPresent) {
+                runtimeOnly(libs.androidx.ui.tooling)
+            }
             implementation("com.google.firebase:firebase-messaging:24.1.2")
             implementation(libs.androidx.activity.compose)
             implementation(libs.koin.android)
