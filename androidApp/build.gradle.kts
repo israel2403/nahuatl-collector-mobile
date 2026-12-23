@@ -85,6 +85,7 @@ gradle.taskGraph.whenReady {
 dependencies {
     implementation(project(":composeApp"))
     implementation(libs.androidx.activity.compose)
+    debugImplementation(libs.androidx.ui.tooling)
     implementation(libs.androidx.core.splashscreen)
     implementation(libs.compose.runtime)
 }
